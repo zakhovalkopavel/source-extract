@@ -10,10 +10,8 @@ from source_extract.review.binary_axes import is_binary_draft
 from source_extract.review.session_image_synth import (
     _binary_frame_image,
     _clean_scan_crop,
-    _copy_pipeline_png_as_base,
-    _ensure_page_render,
     _read_image_meta,
-    _synthetic_triangle_image,
+    _ternary_frame_image,
 )
 
 def _find_image_path(
@@ -110,7 +108,7 @@ def _image_meta_for_session(
     if is_binary_draft(draft):
         meta = _binary_frame_image(draft, dest)
     else:
-        meta = _synthetic_triangle_image(draft, dest)
+        meta = _ternary_frame_image(draft, dest)
     meta["draftSource"] = kind
     return meta
 

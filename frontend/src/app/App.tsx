@@ -1,4 +1,3 @@
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import {
   AppBar,
   Box,
@@ -19,8 +18,18 @@ import { ModelsPage } from '../pages/ModelsPage';
 import { OcrPage } from '../pages/OcrPage';
 import { ReviewPage } from '../pages/ReviewPage';
 
-/** Main Thermal Software UI (same origin via nginx, or absolute URL from env). */
+/**
+ * Host app chrome — URLs point at the main frontend / shared brand assets
+ * (nginx `/brand/*`), never vendored into this repo.
+ */
 const MAIN_APP_URL = import.meta.env.VITE_MAIN_APP_URL ?? '/';
+const MAIN_APP_NAME = import.meta.env.VITE_MAIN_APP_NAME ?? 'Thermosolver';
+const MAIN_APP_LOGO_URL =
+  import.meta.env.VITE_MAIN_APP_LOGO_URL ?? '/brand/app-icon-64.png';
+const MAIN_APP_HEADER_BG_URL =
+  import.meta.env.VITE_MAIN_APP_HEADER_BG_URL ?? '/brand/mesh-bg.jpg';
+const MAIN_APP_FONT_FAMILY =
+  import.meta.env.VITE_MAIN_APP_FONT_FAMILY ?? "'Anta', sans-serif";
 
 const PRIMARY_NAV = [
   { to: '/adapters', label: 'Sources' },
@@ -43,16 +52,55 @@ export function App() {
 
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <AppBar position="sticky" color="primary" elevation={0}>
-        <Toolbar variant="dense" sx={{ gap: 0.5 }}>
-          <Button
-            color="inherit"
+      <AppBar
+        position="sticky"
+        elevation={0}
+        sx={{
+          backgroundImage: [
+            'linear-gradient(rgba(15, 18, 28, 0.3), rgba(15, 18, 28, 0.2))',
+            `url(${MAIN_APP_HEADER_BG_URL})`,
+          ].join(', '),
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+        }}
+      >
+        <Toolbar>
+          <Box
+            component="a"
             href={MAIN_APP_URL}
-            startIcon={<ArrowBackIcon />}
-            sx={{ textTransform: 'none', mr: 1 }}
+            aria-label={`${MAIN_APP_NAME} home`}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              color: 'inherit',
+              textDecoration: 'none',
+              mr: 4,
+              minWidth: 0,
+            }}
           >
-            Thermal Software
-          </Button>
+            <Box
+              component="img"
+              src={MAIN_APP_LOGO_URL}
+              alt=""
+              sx={{
+                width: 64,
+                height: 64,
+                mr: 1.5,
+                flexShrink: 0,
+                objectFit: 'contain',
+                aspectRatio: '1 / 1',
+                display: 'block',
+              }}
+            />
+            <Typography
+              variant="h6"
+              component="span"
+              sx={{ fontWeight: 400, fontFamily: MAIN_APP_FONT_FAMILY }}
+            >
+              {MAIN_APP_NAME}
+            </Typography>
+          </Box>
           <Typography variant="h6" sx={{ mr: 2, fontWeight: 700, letterSpacing: 0.2 }}>
             Source Extractor
           </Typography>
@@ -62,7 +110,7 @@ export function App() {
               component={NavLink}
               to={item.to}
               color="inherit"
-              sx={{ '&.active': { bgcolor: 'rgba(255,255,255,0.16)' }, textTransform: 'none' }}
+              sx={{ '&.active': { bgcolor: 'rgba(255,255,255,0.18)' } }}
             >
               {item.label}
             </Button>

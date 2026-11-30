@@ -14,9 +14,8 @@ from source_extract.review.session_image_synth import (
     _binary_frame_image,
     _clean_scan_crop,
     _copy_pipeline_png_as_base,
-    _ensure_page_render,
     _read_image_meta,
-    _synthetic_triangle_image,
+    _ternary_frame_image,
 )
 
 
@@ -189,8 +188,8 @@ def _refresh_session_image(session: dict[str, Any]) -> dict[str, Any]:
                 pass
             session["image"] = meta
     else:
-        # Starts / empty stub: synthetic triangle from calibration
-        session["image"] = _synthetic_triangle_image(draft, dest)
+        # No pipeline PNG — crop atlas page around the triangle when a render exists
+        session["image"] = _ternary_frame_image(draft, dest)
         session["image"]["draftSource"] = draft_kind
     return _attach_reference_overlay(session)
 

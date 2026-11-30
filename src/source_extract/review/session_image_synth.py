@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +9,8 @@ from PIL import Image
 
 from source_extract.review import review_paths as RP
 from source_extract.review.barycentric import corners_from_calibration
-from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft
+from source_extract.review.binary_axes import axes_from_digitization
+
 
 def _read_image_meta(png: Path) -> dict[str, Any]:
     with Image.open(png) as im:
@@ -27,12 +26,12 @@ def _read_image_meta(png: Path) -> dict[str, Any]:
         }
 
 
-def _synthetic_triangle_image(draft: dict[str, Any], dest: Path, margin: int = 80) -> dict[str, Any]:
-    """Build a blank canvas around the calibrated triangle when no scan crop exists."""
-    from PIL import ImageDraw
-    from PIL.PngImagePlugin import PngInfo
-
-    components = draft["components"]
+def _triangle_page_bbox(
+    draft: dict[str, Any],
+    margin: int = 80,
+) -> tuple[int, int, int, int, list[tuple[float, float]], list[str]]:
+    """Page-space AABB around the calibrated ternary triangle."""
+    components = list(draft["components"])
     calibration = draft["digitization"]["calibration"]
     corners = corners_from_calibration(components, calibration)
     xs = [c[0] for c in corners]
@@ -41,6 +40,15 @@ def _synthetic_triangle_image(draft: dict[str, Any], dest: Path, margin: int = 8
     y0 = int(min(ys) - margin)
     x1 = int(max(xs) + margin)
     y1 = int(max(ys) + margin)
+    return x0, y0, x1, y1, corners, components
+
+
+def _synthetic_triangle_image(draft: dict[str, Any], dest: Path, margin: int = 80) -> dict[str, Any]:
+    """Build a blank canvas around the calibrated triangle when no scan crop exists."""
+    from PIL import ImageDraw
+    from PIL.PngImagePlugin import PngInfo
+
+    x0, y0, x1, y1, corners, components = _triangle_page_bbox(draft, margin=margin)
     w, h = max(x1 - x0, 100), max(y1 - y0, 100)
     img = Image.new("RGB", (w, h), (236, 236, 236))
     draw = ImageDraw.Draw(img)
@@ -60,6 +68,35 @@ def _synthetic_triangle_image(draft: dict[str, Any], dest: Path, margin: int = 8
         "pageOrigin": [x0, y0],
         "synthetic": True,
     }
+
+
+def _ternary_frame_image(draft: dict[str, Any], dest: Path, margin: int = 80) -> dict[str, Any]:
+    """Crop the atlas page around the calibrated triangle, or a blank placeholder."""
+    from PIL.PngImagePlugin import PngInfo
+
+    x0, y0, x1, y1, _corners, _components = _triangle_page_bbox(draft, margin=margin)
+    render = _ensure_page_render(draft)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if render is not None:
+        with Image.open(render) as page:
+            page = page.convert("RGB")
+            x1c = min(x1, page.width)
+            y1c = min(y1, page.height)
+            x0c = max(0, min(x0, x1c - 1))
+            y0c = max(0, min(y0, y1c - 1))
+            crop = page.crop((x0c, y0c, x1c, y1c))
+        info = PngInfo()
+        info.add_text("pageOrigin", f"{x0c},{y0c}")
+        crop.save(dest, pnginfo=info)
+        return {
+            "path": str(dest),
+            "width": crop.width,
+            "height": crop.height,
+            "pageOrigin": [x0c, y0c],
+            "synthetic": False,
+            "cleanScan": True,
+        }
+    return _synthetic_triangle_image(draft, dest, margin=margin)
 
 
 def _binary_frame_image(draft: dict[str, Any], dest: Path, margin: int = 60) -> dict[str, Any]:
@@ -116,7 +153,11 @@ def _render_page_path(draft: dict[str, Any]) -> Path | None:
 
 
 def _ensure_page_render(draft: dict[str, Any]) -> Path | None:
-    """Return the atlas page raster, rendering it via the python container if missing."""
+    """Return the atlas page raster, rendering it in-process when missing.
+
+    Runs inside the source-extractor / python container (same PYTHONPATH as Analyze).
+    Returns ``None`` when the PDF is unavailable so callers can use a synthetic frame.
+    """
     existing = _render_page_path(draft)
     if existing is not None:
         return existing
@@ -125,50 +166,12 @@ def _ensure_page_render(draft: dict[str, Any]) -> Path | None:
     page = source.get("pdfPage")
     if not ref or page is None:
         return None
-    # Same invoke style as Analyze jobs
-    if settings.pd_invoke == "docker":
-        cmd = [
-            "docker",
-            "compose",
-            "-f",
-            str(RP.repo_root() / "compose.yml"),
-            "run",
-            "--rm",
-            "python",
-            "python",
-            "-c",
-            (
-                "from pathlib import Path\n"
-                "from phase_diagrams import SourceRegistry\n"
-                "from phase_diagrams.cli.common import _page_image\n"
-                f"work = Path('reports/phase-diagrams')\n"
-                f"_page_image(SourceRegistry(Path('shared/processed/phase-diagrams')), work, {ref!r}, {int(page)})\n"
-                f"print('rendered', work / 'renders' / f'{ref}-p{int(page)}-400dpi.png')\n"
-            ),
-        ]
-    else:
-        cmd = [
-            settings.pd_python,
-            "-c",
-            (
-                "from pathlib import Path\n"
-                "from phase_diagrams import SourceRegistry\n"
-                "from phase_diagrams.cli.common import _page_image\n"
-                f"work = Path({str(RP.work_dir())!r})\n"
-                f"dataset = Path({str(RP.dataset_dir())!r})\n"
-                f"_page_image(SourceRegistry(dataset), work, {ref!r}, {int(page)})\n"
-            ),
-        ]
     try:
-        subprocess.run(
-            cmd,
-            cwd=str(RP.repo_root()),
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=180,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        from phase_diagrams.cli.common import _page_image
+        from source_extract.diagrams.config.source_registry import SourceRegistry
+
+        _page_image(SourceRegistry(RP.dataset_dir()), RP.work_dir(), str(ref), int(page))
+    except (OSError, FileNotFoundError, KeyError, ValueError, ImportError):
         return _render_page_path(draft)
     return _render_page_path(draft)
 

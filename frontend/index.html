@@ -3,7 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Relative so Vite base `/source-extractor/` does not rewrite host `/brand/*`. -->
+    <link rel="icon" type="image/png" sizes="32x32" href="../brand/app-icon-32.png" />
     <title>Source Extractor</title>
+    <!-- Host brand face served by main frontend via nginx `/brand/*` (not vendored here). -->
+    <style>
+      @font-face {
+        font-family: 'Anta';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url('/brand/fonts/Anta-Regular.ttf') format('truetype');
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
