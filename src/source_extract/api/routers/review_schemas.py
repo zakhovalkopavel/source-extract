@@ -52,6 +52,8 @@ class AddPointBody(BaseModel):
     contourIndex: int
     pixel: PixelBody
     afterIndex: int | None = None
+    # When False, skip landmark snap / joining nearby curves (UI asked and declined).
+    allowMerge: bool = True
 
 
 class JoinContoursBody(BaseModel):

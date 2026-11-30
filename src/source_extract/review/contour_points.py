@@ -182,12 +182,16 @@ def add_point(
     contour_index: int,
     image_pixel: list[float],
     after_index: int | None = None,
+    allow_merge: bool = True,
 ) -> dict[str, Any]:
     """Insert a point on a contour between the nearest segment endpoints when close.
 
     If a landmark already exists within image-pixel tolerance, reuse it (no insert).
     Near a curve: insert between the two points of the closest segment.
     Otherwise: same nearest-segment insert (existing algorithm).
+
+    When ``allow_merge`` is False (review UI declined a merge prompt), skip landmark
+    snap, boundary-end snap, and joining nearby curves — only insert on this contour.
     """
     _push_undo(session)
     components, corners, origin = _corners_origin(session)
@@ -200,14 +204,15 @@ def add_point(
     from source_extract.review.point_topology import join_nearby_curves
 
     pixel = list(image_pixel)
-    landmark = snap_image_to_existing_landmark(
-        session,
-        pixel,
-        radius_px=IMAGE_POINT_TOL_PX,
-        exclude_contour=(contour_kind, contour_index),
-    )
-    if landmark is not None:
-        pixel = landmark
+    if allow_merge:
+        landmark = snap_image_to_existing_landmark(
+            session,
+            pixel,
+            radius_px=IMAGE_POINT_TOL_PX,
+            exclude_contour=(contour_kind, contour_index),
+        )
+        if landmark is not None:
+            pixel = landmark
 
     page = image_to_page_pixel((pixel[0], pixel[1]), origin)  # type: ignore[arg-type]
     wt = list(page_pixel_to_wt(page, corners))
@@ -240,7 +245,8 @@ def add_point(
             controls, corners=corners, origin=origin  # type: ignore[arg-type]
         )
         session["provenance"]["boundaries"][str(contour_index)] = "user"
-        join_nearby_curves(session, pixel)
+        if allow_merge:
+            join_nearby_curves(session, pixel)
     else:
         iso = session["draft"]["isotherms"][contour_index]
         controls = list(iso.get("control_wt") or iso.get("polyline_wt") or [])
@@ -255,7 +261,7 @@ def add_point(
         if after_index is None:
             after_index = _nearest_segment_index(pixel, ctrl_img)
         insert_at = after_index + 1
-        if insert_at == 0 or insert_at == len(controls):
+        if allow_merge and (insert_at == 0 or insert_at == len(controls)):
             snapped = snap_image_to_nearest_boundary(session, pixel)
             if snapped is not None:
                 pixel = snapped
@@ -267,7 +273,8 @@ def add_point(
             controls, corners=corners, origin=origin  # type: ignore[arg-type]
         )
         session["provenance"]["isotherms"][str(contour_index)] = "user"
-        snap_isotherm_ends_to_boundaries(session, contour_index=contour_index)
-        join_nearby_curves(session, pixel)
+        if allow_merge:
+            snap_isotherm_ends_to_boundaries(session, contour_index=contour_index)
+            join_nearby_curves(session, pixel)
     save_session(session)
     return session

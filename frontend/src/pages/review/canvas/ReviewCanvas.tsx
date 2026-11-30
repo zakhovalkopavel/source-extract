@@ -819,13 +819,20 @@ export function ReviewCanvas({
       const index = target.index;
       setSelected({ kind, index });
 
-      // Click a vertex of another same-kind curve → join into one.
+      // Click a vertex of another same-kind curve → join into one (ask first).
       if (
         hit &&
         hit.kind === kind &&
         hit.index !== index &&
         hit.pointIndex != null
       ) {
+        const ok = window.confirm(
+          `Merge ${kind} #${hit.index} into ${kind} #${index} at this point?`,
+        );
+        if (!ok) {
+          onStatus('Join cancelled — click elsewhere or confirm to merge curves');
+          return;
+        }
         void mutate('/points/join', {
           contourKind: kind,
           keepIndex: index,
@@ -843,34 +850,40 @@ export function ReviewCanvas({
         return;
       }
 
-      // Snap to an existing point (invariant / node / frame / same-curve vertex).
+      // Snap / share with an existing point or another curve — ask before merging.
       let px = imgPt[0];
       let py = imgPt[1];
       let snapNote = '';
+      let allowMerge = false;
+      let mergeLabel = '';
+
       if (hit?.kind === 'invariant') {
         const inv = (session.view?.invariants || session.view?.points || []).find(
           (p) => p.id === hit.id,
         );
         if (inv?.pixel && inv.pixel.length >= 2) {
+          mergeLabel = inv.label || inv.id || hitLabel(hit);
           px = Number(inv.pixel[0]);
           py = Number(inv.pixel[1]);
-          snapNote = ` (snapped to ${inv.label || inv.id})`;
+          snapNote = ` (merged with ${mergeLabel})`;
         }
       } else if (hit?.kind === 'node') {
         const node = (session.view?.nodes || []).find(
           (n) => (n.nodeIndex ?? n.index) === hit.index,
         );
         if (node?.pixel && node.pixel.length >= 2) {
+          mergeLabel = node.label || `node #${hit.index}`;
           px = Number(node.pixel[0]);
           py = Number(node.pixel[1]);
-          snapNote = ` (snapped to ${node.label || `node #${hit.index}`})`;
+          snapNote = ` (merged with ${mergeLabel})`;
         }
       } else if (hit?.kind === 'frame') {
         const c = session.view?.cornersImage?.[hit.index];
         if (c && c.length >= 2) {
+          mergeLabel = hitLabel(hit, session.view?.components);
           px = Number(c[0]);
           py = Number(c[1]);
-          snapNote = ` (snapped to triangle corner)`;
+          snapNote = ` (merged with ${mergeLabel})`;
         }
       } else if (
         hit &&
@@ -887,9 +900,35 @@ export function ReviewCanvas({
             : curve?.pixels;
         const p = pts?.[hit.pointIndex];
         if (p && p.length >= 2) {
+          mergeLabel = hitLabel(hit);
           px = Number(p[0]);
           py = Number(p[1]);
-          snapNote = ' (snapped to existing vertex)';
+          snapNote = ` (merged with ${mergeLabel})`;
+        }
+      } else if (
+        hit &&
+        (hit.kind === 'boundary' || hit.kind === 'isotherm') &&
+        hit.pointIndex == null &&
+        !(hit.kind === kind && hit.index === index)
+      ) {
+        // Click near another curve's stroke → sharing a vertex with that curve.
+        mergeLabel = hitLabel(hit);
+        snapNote = ` (shared with ${mergeLabel})`;
+      }
+
+      if (mergeLabel) {
+        const ok = window.confirm(
+          `Merge this new point on ${kind} #${index} with ${mergeLabel}?`,
+        );
+        if (!ok) {
+          // Place only on the selected curve — no snap / nearby join.
+          px = imgPt[0];
+          py = imgPt[1];
+          snapNote = ' (no merge)';
+          allowMerge = false;
+          onStatus(`Add without merge on ${kind} #${index}`);
+        } else {
+          allowMerge = true;
         }
       }
 
@@ -897,6 +936,7 @@ export function ReviewCanvas({
         contourKind: kind,
         contourIndex: index,
         pixel: { x: px, y: py },
+        allowMerge,
       })
         .then(() => {
           setSelected({ kind, index });

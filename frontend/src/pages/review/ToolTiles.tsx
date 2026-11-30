@@ -69,7 +69,7 @@ const TILES: Array<{
   {
     id: 'add',
     label: 'Add',
-    tip: 'Add a vertex on the selected curve',
+    tip: 'Add a vertex on the selected curve (asks before merging with another point or curve)',
     icon: <AddCircleOutlineIcon fontSize="small" />,
   },
   {

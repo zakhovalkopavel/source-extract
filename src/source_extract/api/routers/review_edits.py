@@ -106,6 +106,7 @@ def add_point(session_id: str, body: AddPointBody) -> dict[str, Any]:
                 contour_index=body.contourIndex,
                 image_pixel=[body.pixel.x, body.pixel.y],
                 after_index=body.afterIndex,
+                allow_merge=body.allowMerge,
             )
         )
     except (IndexError, ValueError) as exc:
