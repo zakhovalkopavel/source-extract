@@ -16,6 +16,7 @@ def test_openapi_has_core_paths() -> None:
     assert "/api/v1/jobs" in paths
     assert "/api/v1/models/ocr-region" in paths
     assert "/api/v1/review/sessions" in paths
+    assert "/api/v1/review/drafts/{system_id}" in paths
 
 
 def test_health_ok() -> None:

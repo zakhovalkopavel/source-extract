@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from source_extract.api.deps.require_admin import require_admin
 from source_extract.api.routers.review_schemas import (
     AddBoundaryBody,
     AddInvariantBody,
@@ -32,7 +33,7 @@ from source_extract.api.routers.review_schemas import (
 from source_extract.api.routers.review_sessions import _load
 from source_extract.review import session as S
 
-router = APIRouter(tags=["review"])
+router = APIRouter(tags=["review"], dependencies=[Depends(require_admin)])
 
 
 def _ok(session: dict[str, Any]) -> dict[str, Any]:

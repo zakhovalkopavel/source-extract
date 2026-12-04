@@ -6,14 +6,15 @@ import asyncio
 import json
 from typing import Any, AsyncIterator
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sse_starlette.sse import EventSourceResponse
 
+from source_extract.api.deps.require_admin import require_admin
 from source_extract.api.schemas import JobCreateRequest
 from source_extract.jobs.job_runner import get_runner
 from source_extract.jobs.job_state import JobState
 
-router = APIRouter(prefix="/jobs", tags=["jobs"])
+router = APIRouter(prefix="/jobs", tags=["jobs"], dependencies=[Depends(require_admin)])
 
 
 @router.post("")

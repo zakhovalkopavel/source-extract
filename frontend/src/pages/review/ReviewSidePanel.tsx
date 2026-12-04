@@ -19,6 +19,8 @@ import { ViewOptions } from './ViewOptions';
 type Props = {
   session: ReviewSession;
   busy?: boolean;
+  /** When false, Analyze / reload / restore / guidance are hidden. */
+  isAdmin?: boolean;
   selectedCurve?: SelectedCurve | null;
   onCurveIndexChange?: (index: number) => void;
   onClearCurve?: () => void;
@@ -49,6 +51,7 @@ type Props = {
 export function ReviewSidePanel({
   session,
   busy,
+  isAdmin = false,
   selectedCurve = null,
   onCurveIndexChange,
   onClearCurve,
@@ -147,17 +150,19 @@ export function ReviewSidePanel({
       />
 
       <Stack direction="row" spacing={1}>
-        <Button
-          variant="contained"
-          size="small"
-          fullWidth
-          disabled={busy}
-          onClick={onAnalyze}
-          title="Re-run full analysis (resets toward pipeline defaults)"
-          sx={{ textTransform: 'none' }}
-        >
-          Analyze
-        </Button>
+        {isAdmin && (
+          <Button
+            variant="contained"
+            size="small"
+            fullWidth
+            disabled={busy}
+            onClick={onAnalyze}
+            title="Re-run full analysis (resets toward pipeline defaults)"
+            sx={{ textTransform: 'none' }}
+          >
+            Analyze
+          </Button>
+        )}
         <Button
           variant="outlined"
           size="small"
@@ -179,21 +184,30 @@ export function ReviewSidePanel({
         </AccordionSummary>
         <AccordionDetails sx={{ pt: 0 }}>
           <Stack spacing={0.75}>
-            <Button size="small" variant="text" disabled={busy} onClick={onReload} sx={{ justifyContent: 'flex-start', textTransform: 'none' }}>
-              Reload draft
-            </Button>
-            <Button size="small" variant="text" disabled={busy} onClick={onRepositionInvariants} sx={{ justifyContent: 'flex-start', textTransform: 'none' }}>
-              Reposition invariants
-            </Button>
-            <Button size="small" variant="text" disabled={busy} onClick={onRestoreInvariants} sx={{ justifyContent: 'flex-start', textTransform: 'none' }} title="Reload I#/C# labels and merge missing invariants">
-              Restore invariants
-            </Button>
-            <Button size="small" variant="text" disabled={busy || !onNormalizePoints} onClick={onNormalizePoints} sx={{ justifyContent: 'flex-start', textTransform: 'none' }} title="Join near-duplicates by priority">
-              Normalize points
-            </Button>
-            <Button size="small" variant="text" disabled={busy} onClick={onGuidance} sx={{ justifyContent: 'flex-start', textTransform: 'none' }}>
-              Refresh guidance
-            </Button>
+            {isAdmin && (
+              <>
+                <Button size="small" variant="text" disabled={busy} onClick={onReload} sx={{ justifyContent: 'flex-start', textTransform: 'none' }}>
+                  Reload draft
+                </Button>
+                <Button size="small" variant="text" disabled={busy} onClick={onRepositionInvariants} sx={{ justifyContent: 'flex-start', textTransform: 'none' }}>
+                  Reposition invariants
+                </Button>
+                <Button size="small" variant="text" disabled={busy} onClick={onRestoreInvariants} sx={{ justifyContent: 'flex-start', textTransform: 'none' }} title="Reload I#/C# labels and merge missing invariants">
+                  Restore invariants
+                </Button>
+                <Button size="small" variant="text" disabled={busy || !onNormalizePoints} onClick={onNormalizePoints} sx={{ justifyContent: 'flex-start', textTransform: 'none' }} title="Join near-duplicates by priority">
+                  Normalize points
+                </Button>
+                <Button size="small" variant="text" disabled={busy} onClick={onGuidance} sx={{ justifyContent: 'flex-start', textTransform: 'none' }}>
+                  Refresh guidance
+                </Button>
+              </>
+            )}
+            {!isAdmin && (
+              <Typography variant="caption" color="text.secondary">
+                Guest mode — edits stay in this browser tab only. Log in as admin to analyze or save.
+              </Typography>
+            )}
             {session.diagramKind && (
               <Typography variant="caption" color="text.secondary">
                 Kind: {session.diagramKind}

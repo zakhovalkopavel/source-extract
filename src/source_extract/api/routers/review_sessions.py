@@ -6,9 +6,10 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response
 
+from source_extract.api.deps.require_admin import require_admin
 from source_extract.api.routers.review_schemas import (
     CardUpdateBody,
     CreateSessionBody,
@@ -31,12 +32,12 @@ def _load(session_id: str) -> dict[str, Any]:
         raise HTTPException(404, str(exc)) from exc
 
 
-@router.get("/sessions")
+@router.get("/sessions", dependencies=[Depends(require_admin)])
 def list_sessions() -> dict[str, Any]:
     return {"sessions": S.list_sessions()}
 
 
-@router.post("/sessions")
+@router.post("/sessions", dependencies=[Depends(require_admin)])
 def create_session(body: CreateSessionBody) -> dict[str, Any]:
     try:
         session = S.create_session(
@@ -51,7 +52,7 @@ def create_session(body: CreateSessionBody) -> dict[str, Any]:
     return S.public_session(session)
 
 
-@router.post("/systems/stub")
+@router.post("/systems/stub", dependencies=[Depends(require_admin)])
 def create_stub(body: CreateStubBody) -> dict[str, Any]:
     try:
         return S.create_system_stub(
@@ -66,12 +67,12 @@ def create_stub(body: CreateStubBody) -> dict[str, Any]:
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.get("/sessions/{session_id}")
+@router.get("/sessions/{session_id}", dependencies=[Depends(require_admin)])
 def get_session(session_id: str) -> dict[str, Any]:
     return S.public_session(_load(session_id))
 
 
-@router.post("/sessions/{session_id}/reload-draft")
+@router.post("/sessions/{session_id}/reload-draft", dependencies=[Depends(require_admin)])
 def reload_draft(session_id: str, body: ReloadDraftBody | None = None) -> dict[str, Any]:
     session = _load(session_id)
     preferred = body.draftSource if body else None
@@ -82,13 +83,13 @@ def reload_draft(session_id: str, body: ReloadDraftBody | None = None) -> dict[s
     return S.public_session(session)
 
 
-@router.get("/sessions/{session_id}/image")
+@router.get("/sessions/{session_id}/image", dependencies=[Depends(require_admin)])
 def session_image(session_id: str) -> FileResponse:
     path = _load(session_id)["image"]["path"]
     return FileResponse(path, media_type="image/png")
 
 
-@router.get("/sessions/{session_id}/overlay.png")
+@router.get("/sessions/{session_id}/overlay.png", dependencies=[Depends(require_admin)])
 def session_overlay(
     session_id: str,
     points: bool = True,
@@ -102,7 +103,10 @@ def session_overlay(
     return Response(buf.getvalue(), media_type="image/png")
 
 
-@router.get("/sessions/{session_id}/reference-overlay.png")
+@router.get(
+    "/sessions/{session_id}/reference-overlay.png",
+    dependencies=[Depends(require_admin)],
+)
 def session_reference_overlay(session_id: str) -> FileResponse:
     session = _attach_reference_overlay(_load(session_id))
     path = session["image"].get("referenceOverlayPath")
@@ -111,7 +115,7 @@ def session_reference_overlay(session_id: str) -> FileResponse:
     return FileResponse(path, media_type="image/png")
 
 
-@router.post("/sessions/{session_id}/undo")
+@router.post("/sessions/{session_id}/undo", dependencies=[Depends(require_admin)])
 def undo_session(session_id: str) -> dict[str, Any]:
     try:
         session = S.undo(_load(session_id))
@@ -120,7 +124,7 @@ def undo_session(session_id: str) -> dict[str, Any]:
     return S.public_session(session)
 
 
-@router.post("/sessions/{session_id}/confirm")
+@router.post("/sessions/{session_id}/confirm", dependencies=[Depends(require_admin)])
 def confirm(session_id: str) -> dict[str, Any]:
     session = _load(session_id)
     try:
@@ -130,12 +134,18 @@ def confirm(session_id: str) -> dict[str, Any]:
     return {"ok": True, **result, "session": S.public_session(S.load_session(session_id))}
 
 
-@router.post("/sessions/{session_id}/guidance/refresh")
+@router.post(
+    "/sessions/{session_id}/guidance/refresh",
+    dependencies=[Depends(require_admin)],
+)
 def refresh_guidance(session_id: str) -> dict[str, Any]:
     return S.public_session(guidance_cards.refresh_guidance(_load(session_id)))
 
 
-@router.post("/sessions/{session_id}/guidance/cards/{card_id}")
+@router.post(
+    "/sessions/{session_id}/guidance/cards/{card_id}",
+    dependencies=[Depends(require_admin)],
+)
 def update_card(session_id: str, card_id: str, body: CardUpdateBody) -> dict[str, Any]:
     try:
         session = guidance_cards.update_card(

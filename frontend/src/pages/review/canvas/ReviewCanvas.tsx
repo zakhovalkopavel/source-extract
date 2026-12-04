@@ -1,6 +1,7 @@
 import { Box, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { seClient } from '../../../shared/api/se-client';
+import { mutateReviewSession } from '../../../shared/review/mutate-review-session';
 import {
   isPointHit,
   type Hit,
@@ -316,11 +317,7 @@ export function ReviewCanvas({
 
   const mutate = useCallback(
     async (path: string, body?: unknown) => {
-      const res = await seClient.post(
-        `/review/sessions/${sessionRef.current.id}${path}`,
-        body ?? {},
-      );
-      const next = res.data as ReviewSession;
+      const next = await mutateReviewSession(sessionRef.current, path, body ?? {});
       onSession(next);
       return next;
     },

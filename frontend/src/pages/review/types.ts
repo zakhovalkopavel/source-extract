@@ -98,6 +98,8 @@ export type ReviewSession = {
   system?: string;
   draftSource?: string;
   diagramKind?: 'binary' | 'ternary';
+  /** Guest edits stay in the browser; admin sessions persist on the SE server. */
+  persistence?: 'guest' | 'server';
   status?: string;
   components?: string[];
   phases?: string[];

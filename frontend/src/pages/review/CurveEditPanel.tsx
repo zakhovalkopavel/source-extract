@@ -1,6 +1,6 @@
 import { Button, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { seClient } from '../../shared/api/se-client';
+import { mutateReviewSession } from '../../shared/review/mutate-review-session';
 import type { ReviewSession, SelectedCurve } from './types';
 
 export type { SelectedCurve };
@@ -85,12 +85,11 @@ export function CurveEditPanel({
           onStatus('Set isotherm field name before Save');
           return;
         }
-        const res = await seClient.post(`/review/sessions/${session.id}/isotherms/update`, {
+        const next = await mutateReviewSession(session, '/isotherms/update', {
           contourIndex: selected.index,
           field: name,
           temperature_C,
         });
-        const next = res.data as ReviewSession;
         onSession(next);
         const build = next.lastIsothermBuild as { index?: number; removedCount?: number } | undefined;
         const newIndex = build?.index ?? selected.index;
@@ -102,11 +101,11 @@ export function CurveEditPanel({
         );
         return;
       }
-      const res = await seClient.post(`/review/sessions/${session.id}/boundaries/update`, {
+      const next = await mutateReviewSession(session, '/boundaries/update', {
         contourIndex: selected.index,
         fields: [field.trim() || null, null],
       });
-      onSession(res.data as ReviewSession);
+      onSession(next);
       onStatus(`Saved boundary #${selected.index}`);
     } catch (e: unknown) {
       const ax = e as { response?: { data?: { detail?: unknown } }; message?: string };

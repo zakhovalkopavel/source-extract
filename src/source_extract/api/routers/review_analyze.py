@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from source_extract.api.deps.require_admin import require_admin
 from source_extract.api.routers.review_schemas import AnalyzeBody
 from source_extract.jobs.job_runner import get_runner
 from source_extract.review import review_paths as RP
@@ -14,7 +15,7 @@ from source_extract.review import session as S
 from source_extract.review.binary_axes import is_binary_draft
 from source_extract.review.draft_resolver import _load_json, draft_content_stats
 
-router = APIRouter(tags=["review"])
+router = APIRouter(tags=["review"], dependencies=[Depends(require_admin)])
 
 
 def _is_binary_system(system_id: str, adapter_id: str) -> bool:

@@ -1,4 +1,5 @@
 import {
+  Alert,
   Box,
   Button,
   CircularProgress,
@@ -9,6 +10,14 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { seClient } from '../shared/api/se-client';
+import { isAdminAuthenticated } from '../shared/auth/read-admin-token';
+import {
+  guestUndoDepth,
+  loadGuestDraft,
+  popGuestUndo,
+  saveGuestDraft,
+} from '../shared/guest-draft/guest-draft-storage';
+import { mutateReviewSession } from '../shared/review/mutate-review-session';
 import { DEFAULT_VIEW_OPACITY, type ViewOpacity } from './review/canvas/curveStyles';
 import { ReviewCanvas } from './review/canvas/ReviewCanvas';
 import { IsothermLegend } from './review/IsothermLegend';
@@ -36,6 +45,7 @@ const ADAPTER_ID = 'phase-diagrams';
 
 export function ReviewPage() {
   const qc = useQueryClient();
+  const isAdmin = isAdminAuthenticated();
   const [filter, setFilter] = useState('');
   const [session, setSession] = useState<ReviewSession | null>(null);
   const [tool, setTool] = useState<ToolMode>('select');
@@ -163,20 +173,49 @@ export function ReviewPage() {
     );
   }, [systems.data, filter]);
 
+  const setSessionAndPersist = useCallback((next: ReviewSession) => {
+    if (next.persistence === 'guest') {
+      next.undoDepth = guestUndoDepth(next.systemId);
+      saveGuestDraft(next);
+    }
+    setSession(next);
+  }, []);
+
   const openSystem = useMutation({
     mutationFn: async (row: SystemRow) => {
+      if (!isAdmin) {
+        const cached = loadGuestDraft(row.id);
+        if (cached) return cached;
+        const params = row.draftSource
+          ? `?draftSource=${encodeURIComponent(row.draftSource)}`
+          : '';
+        const draft = (
+          await seClient.get(`/review/drafts/${encodeURIComponent(row.id)}${params}`)
+        ).data as ReviewSession;
+        draft.persistence = 'guest';
+        draft.validation = { ...(draft.validation || {}), canConfirm: false };
+        draft.undoDepth = guestUndoDepth(row.id);
+        saveGuestDraft(draft);
+        return draft;
+      }
       const body = {
         systemId: row.id,
         draftSource: row.draftSource || null,
         forceNew: false,
       };
-      return (await seClient.post('/review/sessions', body)).data as ReviewSession;
+      const opened = (await seClient.post('/review/sessions', body)).data as ReviewSession;
+      opened.persistence = 'server';
+      return opened;
     },
     onSuccess: (s) => {
       setSession(s);
       setSeedField((prev) => prev || s.phases?.[0] || '');
       setSeedCount(0);
-      setStatus(`Opened ${s.systemId}`);
+      setStatus(
+        isAdmin
+          ? `Opened ${s.systemId} (admin — saved on server)`
+          : `Opened ${s.systemId} (guest — edits stay in this tab)`,
+      );
       void qc.invalidateQueries({ queryKey: ['review-sessions'] });
     },
     onError: (e) => setStatus(String(e)),
@@ -199,7 +238,7 @@ export function ReviewPage() {
   }
 
   async function runAnalyze() {
-    if (!session) return;
+    if (!session || !isAdmin) return;
     setJobOpen(true);
     setJobTitle(`Analyzing ${session.systemId}…`);
     setJobLog([]);
@@ -218,6 +257,7 @@ export function ReviewPage() {
         const reloaded = (
           await seClient.post(`/review/sessions/${session.id}/analyze-reload`)
         ).data as { session: ReviewSession };
+        reloaded.session.persistence = 'server';
         setSession(reloaded.session);
         setStatus('Analyze complete — draft reloaded');
       } else {
@@ -230,8 +270,23 @@ export function ReviewPage() {
 
   async function doUndo() {
     if (!session) return;
+    if (session.persistence === 'guest') {
+      const prev = popGuestUndo(session.systemId);
+      if (!prev) {
+        setStatus('Nothing to undo');
+        return;
+      }
+      prev.persistence = 'guest';
+      prev.undoDepth = guestUndoDepth(session.systemId);
+      saveGuestDraft(prev);
+      setSession(prev);
+      setStatus('Undo (guest)');
+      return;
+    }
     const res = await seClient.post(`/review/sessions/${session.id}/undo`);
-    setSession(res.data as ReviewSession);
+    const next = res.data as ReviewSession;
+    next.persistence = 'server';
+    setSession(next);
     setStatus('Undo');
   }
 
@@ -244,6 +299,11 @@ export function ReviewPage() {
     >
       {/* Left: systems only */}
       <Stack spacing={1} sx={{ width: { xs: '100%', md: 260 }, flexShrink: 0 }}>
+        <Alert severity={isAdmin ? 'success' : 'info'} sx={{ py: 0.5 }}>
+          {isAdmin
+            ? 'Admin — edits and Confirm save on the server.'
+            : 'Guest — edits stay in this browser tab only.'}
+        </Alert>
         <Typography variant="subtitle1" fontWeight={700}>
           Systems
         </Typography>
@@ -298,8 +358,10 @@ export function ReviewPage() {
       <Stack spacing={1} flex={1} minWidth={0} minHeight={0}>
         {!session ? (
           <Typography color="text.secondary" sx={{ mt: 2 }}>
-            Pick a system to edit the diagram. Use Sources in the header to upload or choose a
-            source. Confirm accepts the reviewed dataset.
+            Pick a system to edit the diagram.
+            {isAdmin
+              ? ' Confirm accepts the reviewed dataset into confirmed/.'
+              : ' Guest edits are not saved to the server; log in as admin to Confirm.'}
           </Typography>
         ) : (
           <>
@@ -318,12 +380,16 @@ export function ReviewPage() {
               }
               busy={openSystem.isPending}
               undoDepth={session.undoDepth ?? 0}
-              canConfirm={session.validation?.canConfirm !== false}
+              canConfirm={isAdmin && session.validation?.canConfirm !== false}
               onUndo={() => void doUndo()}
               onConfirm={async () => {
+                if (!isAdmin) return;
                 const res = await seClient.post(`/review/sessions/${session.id}/confirm`);
                 const data = res.data as { session?: ReviewSession };
-                if (data.session) setSession(data.session);
+                if (data.session) {
+                  data.session.persistence = 'server';
+                  setSession(data.session);
+                }
                 setStatus('Confirmed');
               }}
               onDeleteSelection={requestDeleteSelection}
@@ -341,7 +407,7 @@ export function ReviewPage() {
                   session={session}
                   tool={canvasTool}
                   opacity={opacity}
-                  onSession={setSession}
+                  onSession={setSessionAndPersist}
                   onStatus={setStatus}
                   externalCurveIndex={externalCurveIndex}
                   invariantDraftId={invariantId}
@@ -367,6 +433,7 @@ export function ReviewPage() {
               <ReviewSidePanel
                 session={session}
                 busy={openSystem.isPending}
+                isAdmin={isAdmin}
                 selectedCurve={selectedCurve}
                 onCurveIndexChange={(index) => {
                   setSelectedCurve((prev) => (prev ? { ...prev, index } : null));
@@ -393,66 +460,78 @@ export function ReviewPage() {
                     setTool('select');
                   }
                 }}
-                onSession={setSession}
+                onSession={setSessionAndPersist}
                 onStatus={setStatus}
                 opacity={opacity}
                 onOpacity={setOpacity}
                 onAnalyze={() => void runAnalyze()}
                 onClearUnused={async () => {
-                  const res = await seClient.post(
-                    `/review/sessions/${session.id}/points/clear-unused`,
+                  const next = await mutateReviewSession(
+                    session,
+                    '/points/clear-unused',
                   );
-                  const next = res.data as ReviewSession;
-                  setSession(next);
+                  setSessionAndPersist(next);
                   const c = next.lastClearUnused;
                   setStatus(
                     c
                       ? `Cleared unused: −${c.removedNodes ?? 0} nodes, −${c.removedInvariants ?? 0} invariants`
-                      : 'Cleared unused points',
+                      : next.lastAddNote || 'Cleared unused points',
                   );
                 }}
-                onNormalizePoints={async () => {
-                  const res = await seClient.post(
-                    `/review/sessions/${session.id}/points/normalize`,
-                  );
-                  const next = res.data as ReviewSession;
-                  setSession(next);
-                  const n = next.lastNormalizePoints;
-                  setStatus(
-                    n
-                      ? `Normalized: ${n.clusters ?? 0} clusters, replaced ${n.replaced ?? 0}`
-                      : 'Normalized points',
-                  );
-                }}
+                onNormalizePoints={
+                  isAdmin
+                    ? async () => {
+                        const next = await mutateReviewSession(
+                          session,
+                          '/points/normalize',
+                        );
+                        setSessionAndPersist(next);
+                        const n = next.lastNormalizePoints;
+                        setStatus(
+                          n
+                            ? `Normalized: ${n.clusters ?? 0} clusters, replaced ${n.replaced ?? 0}`
+                            : 'Normalized points',
+                        );
+                      }
+                    : undefined
+                }
                 onRepositionInvariants={async () => {
-                  const res = await seClient.post(
-                    `/review/sessions/${session.id}/invariants/reposition`,
+                  if (!isAdmin) return;
+                  const next = await mutateReviewSession(
+                    session,
+                    '/invariants/reposition',
                   );
-                  const next = res.data as ReviewSession;
-                  setSession(next);
+                  setSessionAndPersist(next);
                   setStatus('Invariants repositioned from composition');
                 }}
                 onRestoreInvariants={async () => {
-                  const res = await seClient.post(
-                    `/review/sessions/${session.id}/invariants/restore`,
+                  if (!isAdmin) return;
+                  const next = await mutateReviewSession(
+                    session,
+                    '/invariants/restore',
                   );
-                  const next = res.data as ReviewSession;
-                  setSession(next);
+                  setSessionAndPersist(next);
                   setStatus('Invariants restored from disk draft');
                 }}
                 onReload={async () => {
+                  if (!isAdmin) return;
                   const res = await seClient.post(
                     `/review/sessions/${session.id}/reload-draft`,
                     {},
                   );
-                  setSession(res.data as ReviewSession);
+                  const next = res.data as ReviewSession;
+                  next.persistence = 'server';
+                  setSession(next);
                   setStatus('Draft reloaded');
                 }}
                 onGuidance={async () => {
+                  if (!isAdmin) return;
                   const res = await seClient.post(
                     `/review/sessions/${session.id}/guidance/refresh`,
                   );
-                  setSession(res.data as ReviewSession);
+                  const next = res.data as ReviewSession;
+                  next.persistence = 'server';
+                  setSession(next);
                 }}
                 seedField={seedField}
                 onSeedField={setSeedField}

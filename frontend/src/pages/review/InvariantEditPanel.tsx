@@ -7,7 +7,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { seClient } from '../../shared/api/se-client';
+import { mutateReviewSession } from '../../shared/review/mutate-review-session';
 import { viewInvariants } from './canvas/viewInvariants';
 import type { ReviewSession } from './types';
 
@@ -103,11 +103,11 @@ export function InvariantEditPanel({
         pointRole: pointType,
       };
       if (newId !== invariantId) body.newId = newId;
-      const res = await seClient.post(
-        `/review/sessions/${session.id}/invariants/${encodeURIComponent(invariantId)}`,
+      const next = await mutateReviewSession(
+        session,
+        `/invariants/${encodeURIComponent(invariantId)}`,
         body,
       );
-      const next = res.data as ReviewSession;
       onSession(next);
       onInvariantId?.(newId);
       onStatus(
@@ -131,10 +131,13 @@ export function InvariantEditPanel({
     if (!invariantId) return;
     setSaving(true);
     try {
-      const res = await seClient.delete(
-        `/review/sessions/${session.id}/invariants/${encodeURIComponent(invariantId)}`,
+      const next = await mutateReviewSession(
+        session,
+        `/invariants/${encodeURIComponent(invariantId)}`,
+        undefined,
+        'DELETE',
       );
-      onSession(res.data as ReviewSession);
+      onSession(next);
       onStatus(`Deleted ${invariantId}`);
       onCancel?.();
     } catch (e: unknown) {

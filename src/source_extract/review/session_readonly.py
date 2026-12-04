@@ -1,0 +1,184 @@
+"""Build a read-only review payload without writing review-sessions to disk."""
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any
+
+from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft
+from source_extract.review.draft_resolver import _resolve_draft_path
+from source_extract.review.export import isotherms_missing_temperature
+from source_extract.review.nodes_attach import (
+    _attach_nodes,
+    _ensure_page_calibration,
+    _read_curves_pixel_origin,
+    merge_detected_isotherms,
+)
+from source_extract.review.session_common import _as_wt_list, _default_arrows, _now
+from source_extract.review.session_image import _find_image_path
+from source_extract.review.session_image_refresh import _attach_reference_overlay
+from source_extract.review.session_image_synth import _read_image_meta, _triangle_page_bbox
+from source_extract.review.session_view import _build_view
+
+
+def _readonly_image_meta(
+    system_id: str,
+    draft: dict[str, Any],
+    *,
+    draft_kind: str,
+    draft_stem: str,
+) -> dict[str, Any]:
+    """Resolve scan/overlay meta without copying into sessions_dir."""
+    png = _find_image_path(system_id, draft_stem, draft_kind=draft_kind)
+    if png is not None:
+        meta = _read_image_meta(png)
+        meta["draftSource"] = draft_kind
+        return meta
+    if is_binary_draft(draft):
+        return {
+            "path": "",
+            "width": 800,
+            "height": 600,
+            "pageOrigin": [0, 0],
+            "synthetic": True,
+            "draftSource": draft_kind,
+        }
+    x0, y0, x1, y1, _corners, _components = _triangle_page_bbox(draft)
+    return {
+        "path": "",
+        "width": max(1, x1 - x0),
+        "height": max(1, y1 - y0),
+        "pageOrigin": [x0, y0],
+        "synthetic": True,
+        "draftSource": draft_kind,
+    }
+
+
+def build_readonly_session(
+    system_id: str,
+    preferred_source: str | None = None,
+) -> dict[str, Any]:
+    """In-memory reviewing session shaped like create_session, never saved."""
+    draft_kind, draft_path = _resolve_draft_path(system_id, preferred=preferred_source)
+    draft = json.loads(draft_path.read_text(encoding="utf-8"))
+    draft.setdefault("invariantPoints", [])
+    draft.setdefault("phases", draft.get("phases") or [])
+    binary = is_binary_draft(draft)
+    if binary:
+        draft.setdefault("liquidus", [])
+        dig = draft.setdefault("digitization", {})
+        if "calibration" not in dig:
+            dig["calibration"] = ""
+        axes = axes_from_digitization(draft)
+        if axes is not None and not isinstance(dig.get("axes"), dict):
+            dig["axes"] = axes.to_dict()
+    else:
+        draft.setdefault("boundaryCurves", [])
+        draft.setdefault("isotherms", [])
+        if "digitization" not in draft or "calibration" not in draft.get("digitization", {}):
+            raise ValueError(
+                f"Draft {draft_path} has no digitization.calibration — cannot open in review UI"
+            )
+
+    pixel_origin = _read_curves_pixel_origin(system_id)
+    if not binary:
+        _ensure_page_calibration(draft, pixel_origin)
+        merge_detected_isotherms(draft, system_id, pixel_origin)
+
+    components = list(draft.get("components") or [])
+    if not binary:
+        for bc in draft.get("boundaryCurves", []):
+            bc["polyline_wt"] = _as_wt_list(bc.get("polyline_wt") or [], components)
+            if "arrows" not in bc:
+                path = list(bc.get("path") or [])
+                bc["arrows"] = _default_arrows(path) or (
+                    ["?"] if len(bc.get("polyline_wt") or []) >= 2 else []
+                )
+        for iso in draft.get("isotherms", []):
+            iso["polyline_wt"] = _as_wt_list(iso.get("polyline_wt") or [], components)
+
+    image = _readonly_image_meta(
+        system_id,
+        draft,
+        draft_kind=draft_kind,
+        draft_stem=draft_path.stem,
+    )
+    session_id = f"readonly-{draft_path.stem}"
+    session: dict[str, Any] = {
+        "id": session_id,
+        "systemId": draft_path.stem,
+        "system": draft.get("system", system_id),
+        "draftSource": draft_kind,
+        "diagramKind": "binary" if binary else "ternary",
+        "pixelOrigin": list(pixel_origin),
+        "createdAt": _now(),
+        "updatedAt": _now(),
+        "status": "reviewing",
+        "image": image,
+        "draft": draft,
+        "undo": [],
+        "provenance": {"points": {}, "boundaries": {}, "isotherms": {}, "liquidus": {}},
+        "guidance": {"cards": [], "answers": []},
+        "persistence": "guest",
+    }
+    if not binary:
+        _attach_nodes(session, force=True)
+        from source_extract.review.temperature_labels import assign_isotherm_temps_from_labels
+
+        assign_isotherm_temps_from_labels(session)
+    else:
+        session["nodes"] = []
+    session["view"] = _build_view(session)
+    return session
+
+
+def public_readonly_draft(session: dict[str, Any]) -> dict[str, Any]:
+    """Public session JSON with draft image URLs (no review-sessions paths)."""
+    session = _attach_reference_overlay(copy.deepcopy(session))
+    system_id = session["systemId"]
+    has_ref = bool(session["image"].get("hasReferenceOverlay"))
+    missing_iso_t = isotherms_missing_temperature(session)
+    diagram_kind = session.get("diagramKind") or (
+        "binary" if is_binary_draft(session.get("draft")) else "ternary"
+    )
+    return {
+        "id": session["id"],
+        "systemId": system_id,
+        "system": session["system"],
+        "draftSource": session.get("draftSource"),
+        "diagramKind": diagram_kind,
+        "pixelOrigin": session.get("pixelOrigin"),
+        "status": session["status"],
+        "createdAt": session["createdAt"],
+        "updatedAt": session["updatedAt"],
+        "persistence": "guest",
+        "image": {
+            "width": session["image"]["width"],
+            "height": session["image"]["height"],
+            "pageOrigin": session["image"]["pageOrigin"],
+            "synthetic": bool(session["image"].get("synthetic")),
+            "cleanScan": bool(session["image"].get("cleanScan")),
+            "hasReferenceOverlay": has_ref,
+            "url": f"/api/v1/review/drafts/{system_id}/image",
+            "liveOverlayUrl": None,
+            "referenceOverlayUrl": (
+                f"/api/v1/review/drafts/{system_id}/reference-overlay.png" if has_ref else None
+            ),
+            "referencePageOrigin": session["image"].get("referencePageOrigin"),
+            "referenceSize": session["image"].get("referenceSize"),
+            "hasLiveOverlay": False,
+        },
+        "components": session["draft"]["components"],
+        "phases": session["draft"].get("phases", []),
+        "source": session["draft"].get("source"),
+        "view": _build_view(session),
+        "nodeCount": len(session.get("nodes") or []),
+        "guidance": session.get("guidance", {"cards": [], "answers": []}),
+        "undoDepth": 0,
+        "provenance": session.get("provenance"),
+        "validation": {
+            "canConfirm": False,
+            "missingIsothermTemperatures": missing_iso_t,
+        },
+    }

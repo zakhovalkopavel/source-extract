@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from source_extract.api.deps.require_admin import require_admin
 from source_extract.api.schemas import OcrRegionRequest
 from source_extract.models.llm.llm_call_recorder import LlmCallRecorder
 from source_extract.models.llm.llm_profiles import LLM_PROFILES
@@ -28,12 +29,12 @@ def list_profiles() -> list[dict[str, Any]]:
     ]
 
 
-@router.get("/calls")
+@router.get("/calls", dependencies=[Depends(require_admin)])
 def list_calls(limit: int = 50) -> list[dict[str, Any]]:
     return LlmCallRecorder().list_recent(limit)
 
 
-@router.post("/ocr-region")
+@router.post("/ocr-region", dependencies=[Depends(require_admin)])
 def ocr_region(body: OcrRegionRequest) -> dict[str, Any]:
     if len(body.box) != 4:
         raise HTTPException(status_code=400, detail="box must have 4 ints")

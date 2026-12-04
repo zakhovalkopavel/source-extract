@@ -17,6 +17,7 @@ import { JobsPage } from '../pages/JobsPage';
 import { ModelsPage } from '../pages/ModelsPage';
 import { OcrPage } from '../pages/OcrPage';
 import { ReviewPage } from '../pages/ReviewPage';
+import { isAdminAuthenticated } from '../shared/auth/read-admin-token';
 
 /**
  * Host app chrome — URLs point at the main frontend / shared brand assets
@@ -45,9 +46,10 @@ const ADVANCED_NAV = [
 ] as const;
 
 export function App() {
+  const isAdmin = isAdminAuthenticated();
   const [advancedAnchor, setAdvancedAnchor] = useState<null | HTMLElement>(null);
   const [showAdvanced, setShowAdvanced] = useState(
-    () => localStorage.getItem('se-advanced') === '1',
+    () => isAdmin && localStorage.getItem('se-advanced') === '1',
   );
 
   return (
@@ -116,7 +118,7 @@ export function App() {
             </Button>
           ))}
           <Box sx={{ flex: 1 }} />
-          {showAdvanced ? (
+          {isAdmin && showAdvanced ? (
             <>
               <Button
                 color="inherit"
@@ -152,7 +154,7 @@ export function App() {
                 </MenuItem>
               </Menu>
             </>
-          ) : (
+          ) : isAdmin ? (
             <Button
               color="inherit"
               size="small"
@@ -165,6 +167,10 @@ export function App() {
             >
               …
             </Button>
+          ) : (
+            <Typography variant="caption" sx={{ opacity: 0.7, mr: 1 }}>
+              Guest
+            </Typography>
           )}
         </Toolbar>
       </AppBar>
@@ -173,12 +179,30 @@ export function App() {
           <Route path="/" element={<Navigate to="/review" replace />} />
           <Route path="/adapters" element={<AdaptersPage />} />
           <Route path="/review" element={<ReviewPage />} />
-          <Route path="/commands" element={<CommandsPage />} />
-          <Route path="/jobs" element={<JobsPage />} />
-          <Route path="/jobs/:jobId" element={<JobsPage />} />
-          <Route path="/ocr" element={<OcrPage />} />
-          <Route path="/history" element={<HistoryPage />} />
-          <Route path="/models" element={<ModelsPage />} />
+          <Route
+            path="/commands"
+            element={isAdmin ? <CommandsPage /> : <Navigate to="/review" replace />}
+          />
+          <Route
+            path="/jobs"
+            element={isAdmin ? <JobsPage /> : <Navigate to="/review" replace />}
+          />
+          <Route
+            path="/jobs/:jobId"
+            element={isAdmin ? <JobsPage /> : <Navigate to="/review" replace />}
+          />
+          <Route
+            path="/ocr"
+            element={isAdmin ? <OcrPage /> : <Navigate to="/review" replace />}
+          />
+          <Route
+            path="/history"
+            element={isAdmin ? <HistoryPage /> : <Navigate to="/review" replace />}
+          />
+          <Route
+            path="/models"
+            element={isAdmin ? <ModelsPage /> : <Navigate to="/review" replace />}
+          />
         </Routes>
       </Container>
     </Box>
