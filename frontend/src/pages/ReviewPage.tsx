@@ -13,7 +13,6 @@ import { seClient } from '../shared/api/se-client';
 import { isAdminAuthenticated } from '../shared/auth/read-admin-token';
 import {
   guestUndoDepth,
-  loadGuestDraft,
   popGuestUndo,
   saveGuestDraft,
 } from '../shared/guest-draft/guest-draft-storage';
@@ -184,8 +183,8 @@ export function ReviewPage() {
   const openSystem = useMutation({
     mutationFn: async (row: SystemRow) => {
       if (!isAdmin) {
-        const cached = loadGuestDraft(row.id);
-        if (cached) return cached;
+        // Always refetch so pageOrigin / view stay aligned with the server draft
+        // (stale sessionStorage can keep a wrong binary origin after fixes).
         const params = row.draftSource
           ? `?draftSource=${encodeURIComponent(row.draftSource)}`
           : '';

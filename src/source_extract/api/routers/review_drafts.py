@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageDraw
 from PIL.PngImagePlugin import PngInfo
 
-from source_extract.review.binary_axes import is_binary_draft
+from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft
 from source_extract.review.session_image_refresh import _attach_reference_overlay
 from source_extract.review.session_image_synth import _triangle_page_bbox
 from source_extract.review.session_readonly import build_readonly_session, public_readonly_draft
@@ -47,8 +47,16 @@ def readonly_draft_image(
         return FileResponse(path, media_type="image/png")
     draft = session.get("draft") or {}
     if is_binary_draft(draft):
-        img = Image.new("RGB", (800, 600), (240, 240, 240))
-        origin = [0, 0]
+        axes = axes_from_digitization(draft)
+        if axes is None:
+            img = Image.new("RGB", (800, 600), (240, 240, 240))
+            origin = list(session["image"].get("pageOrigin") or [0, 0])
+        else:
+            x0, y0, x1, y1 = axes.page_bbox(margin=60.0)
+            w = max(1, x1 - x0)
+            h = max(1, y1 - y0)
+            img = Image.new("RGB", (w, h), (240, 240, 240))
+            origin = [x0, y0]
     else:
         x0, y0, x1, y1, corners, _components = _triangle_page_bbox(draft)
         w = max(1, x1 - x0)

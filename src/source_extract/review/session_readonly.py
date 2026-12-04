@@ -22,6 +22,15 @@ from source_extract.review.session_image_synth import _read_image_meta, _triangl
 from source_extract.review.session_view import _build_view
 
 
+def _binary_axes_origin(draft: dict[str, Any], *, margin: float = 60.0) -> list[int] | None:
+    """Page-space top-left of the binary axes crop (matches admin ``_binary_frame_image``)."""
+    axes = axes_from_digitization(draft)
+    if axes is None:
+        return None
+    x0, y0, _x1, _y1 = axes.page_bbox(margin=margin)
+    return [int(x0), int(y0)]
+
+
 def _readonly_image_meta(
     system_id: str,
     draft: dict[str, Any],
@@ -29,18 +38,31 @@ def _readonly_image_meta(
     draft_kind: str,
     draft_stem: str,
 ) -> dict[str, Any]:
-    """Resolve scan/overlay meta without copying into sessions_dir."""
+    """Resolve scan/overlay meta without copying into sessions_dir.
+
+    Binary extract overlays often omit PNG ``pageOrigin`` (defaults to ``[0,0]``).
+    Liquidus view pixels are absolute page coords minus origin — a zero origin
+    shifts curves down/right. Prefer the axes crop origin when the PNG is missing it.
+    """
+    binary = is_binary_draft(draft)
+    axes_origin = _binary_axes_origin(draft) if binary else None
     png = _find_image_path(system_id, draft_stem, draft_kind=draft_kind)
     if png is not None:
         meta = _read_image_meta(png)
+        origin = list(meta.get("pageOrigin") or [0, 0])
+        if axes_origin is not None and origin == [0, 0]:
+            meta["pageOrigin"] = list(axes_origin)
         meta["draftSource"] = draft_kind
         return meta
-    if is_binary_draft(draft):
+    if axes_origin is not None:
+        axes = axes_from_digitization(draft)
+        assert axes is not None
+        x0, y0, x1, y1 = axes.page_bbox(margin=60.0)
         return {
             "path": "",
-            "width": 800,
-            "height": 600,
-            "pageOrigin": [0, 0],
+            "width": max(1, x1 - x0),
+            "height": max(1, y1 - y0),
+            "pageOrigin": [x0, y0],
             "synthetic": True,
             "draftSource": draft_kind,
         }
