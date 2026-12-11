@@ -34,7 +34,12 @@ class CommandSpec:
         }
 
     def execute(self, raw_params: dict[str, Any]) -> int:
-        resolved = ParamValidator.validate(self.params, raw_params)
+        # JobRunner injects callables such as ``_log_append``; keep them out of
+        # ParamValidator (unknown-name check) and reattach after resolve.
+        internal = {k: v for k, v in raw_params.items() if str(k).startswith("_")}
+        public = {k: v for k, v in raw_params.items() if not str(k).startswith("_")}
+        resolved = ParamValidator.validate(self.params, public)
+        resolved.update(internal)
         if self.run is None:
             raise RuntimeError(f"Command {self.command_id!r} has no runner")
         return self.run(resolved)

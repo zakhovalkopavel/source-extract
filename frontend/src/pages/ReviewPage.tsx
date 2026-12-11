@@ -182,7 +182,7 @@ export function ReviewPage() {
 
   const openSystem = useMutation({
     mutationFn: async (row: SystemRow) => {
-      if (!isAdmin) {
+      const openGuest = async () => {
         // Always refetch so pageOrigin / view stay aligned with the server draft
         // (stale sessionStorage can keep a wrong binary origin after fixes).
         const params = row.draftSource
@@ -196,24 +196,37 @@ export function ReviewPage() {
         draft.undoDepth = guestUndoDepth(row.id);
         saveGuestDraft(draft);
         return draft;
-      }
-      const body = {
-        systemId: row.id,
-        draftSource: row.draftSource || null,
-        forceNew: false,
       };
-      const opened = (await seClient.post('/review/sessions', body)).data as ReviewSession;
-      opened.persistence = 'server';
-      return opened;
+      if (!isAdminAuthenticated()) {
+        return openGuest();
+      }
+      try {
+        const body = {
+          systemId: row.id,
+          draftSource: row.draftSource || null,
+          forceNew: false,
+        };
+        const opened = (await seClient.post('/review/sessions', body)).data as ReviewSession;
+        opened.persistence = 'server';
+        return opened;
+      } catch (e: unknown) {
+        const status = (e as { response?: { status?: number } })?.response?.status;
+        // Expired admin JWT → open as guest instead of blocking the diagram.
+        if (status === 401) {
+          return openGuest();
+        }
+        throw e;
+      }
     },
     onSuccess: (s) => {
       setSession(s);
       setSeedField((prev) => prev || s.phases?.[0] || '');
       setSeedCount(0);
+      const admin = isAdminAuthenticated() && s.persistence === 'server';
       setStatus(
-        isAdmin
+        admin
           ? `Opened ${s.systemId} (admin — saved on server)`
-          : `Opened ${s.systemId} (guest — edits stay in this tab)`,
+          : `Opened ${s.systemId} (guest — edits stay in this tab; log in at /admin for Analyze)`,
       );
       void qc.invalidateQueries({ queryKey: ['review-sessions'] });
     },

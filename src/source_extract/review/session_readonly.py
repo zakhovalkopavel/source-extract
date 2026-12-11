@@ -16,9 +16,14 @@ from source_extract.review.nodes_attach import (
     merge_detected_isotherms,
 )
 from source_extract.review.session_common import _as_wt_list, _default_arrows, _now
+from source_extract.review import review_paths as RP
 from source_extract.review.session_image import _find_image_path
 from source_extract.review.session_image_refresh import _attach_reference_overlay
-from source_extract.review.session_image_synth import _read_image_meta, _triangle_page_bbox
+from source_extract.review.session_image_synth import (
+    _clean_scan_crop,
+    _read_image_meta,
+    _triangle_page_bbox,
+)
 from source_extract.review.session_view import _build_view
 
 
@@ -52,6 +57,19 @@ def _readonly_image_meta(
         origin = list(meta.get("pageOrigin") or [0, 0])
         if axes_origin is not None and origin == [0, 0]:
             meta["pageOrigin"] = list(axes_origin)
+            origin = list(meta["pageOrigin"])
+        # Prefer a clean atlas crop (no baked curves) as the canvas background.
+        dest = RP.sessions_dir() / f"readonly-{draft_stem}.base.png"
+        clean = _clean_scan_crop(
+            draft,
+            page_origin=(int(origin[0]), int(origin[1])),
+            width=int(meta["width"]),
+            height=int(meta["height"]),
+            dest=dest,
+        )
+        if clean is not None:
+            clean["draftSource"] = draft_kind
+            return clean
         meta["draftSource"] = draft_kind
         return meta
     if axes_origin is not None:
@@ -159,6 +177,8 @@ def public_readonly_draft(session: dict[str, Any]) -> dict[str, Any]:
     """Public session JSON with draft image URLs (no review-sessions paths)."""
     session = _attach_reference_overlay(copy.deepcopy(session))
     system_id = session["systemId"]
+    draft_source = session.get("draftSource")
+    source_q = f"?draftSource={draft_source}" if draft_source else ""
     has_ref = bool(session["image"].get("hasReferenceOverlay"))
     missing_iso_t = isotherms_missing_temperature(session)
     diagram_kind = session.get("diagramKind") or (
@@ -168,7 +188,7 @@ def public_readonly_draft(session: dict[str, Any]) -> dict[str, Any]:
         "id": session["id"],
         "systemId": system_id,
         "system": session["system"],
-        "draftSource": session.get("draftSource"),
+        "draftSource": draft_source,
         "diagramKind": diagram_kind,
         "pixelOrigin": session.get("pixelOrigin"),
         "status": session["status"],
@@ -182,10 +202,12 @@ def public_readonly_draft(session: dict[str, Any]) -> dict[str, Any]:
             "synthetic": bool(session["image"].get("synthetic")),
             "cleanScan": bool(session["image"].get("cleanScan")),
             "hasReferenceOverlay": has_ref,
-            "url": f"/api/v1/review/drafts/{system_id}/image",
+            "url": f"/api/v1/review/drafts/{system_id}/image{source_q}",
             "liveOverlayUrl": None,
             "referenceOverlayUrl": (
-                f"/api/v1/review/drafts/{system_id}/reference-overlay.png" if has_ref else None
+                f"/api/v1/review/drafts/{system_id}/reference-overlay.png{source_q}"
+                if has_ref
+                else None
             ),
             "referencePageOrigin": session["image"].get("referencePageOrigin"),
             "referenceSize": session["image"].get("referenceSize"),

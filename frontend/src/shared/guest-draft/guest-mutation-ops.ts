@@ -1,4 +1,5 @@
 import type { ReviewSession, SessionView } from '../../pages/review/types';
+import { smoothImagePolyline } from '../geometry/smooth-polyline';
 
 type Pixel = { x: number; y: number };
 
@@ -205,23 +206,29 @@ export function updateBoundary(
 export function seedBoundary(session: ReviewSession, body: Record<string, unknown>): void {
   const view = ensureView(session);
   const waypoints = (body.waypoints as Pixel[]) || [];
-  const pixels = waypoints.map((p) => [p.x, p.y]);
+  const controls = waypoints.map((p) => [p.x, p.y] as [number, number]);
+  const pixels = controls.length >= 2 ? smoothImagePolyline(controls) : controls;
   const index = view.boundaries?.length ?? 0;
   if (!view.boundaries) view.boundaries = [];
-  view.boundaries.push({ index, pixels, controls: pixels.map((p) => [...p]) });
+  view.boundaries.push({
+    index,
+    pixels,
+    controls: controls.map((p) => [...p]),
+  });
   session.lastBoundaryBuild = { index };
 }
 
 export function seedIsotherm(session: ReviewSession, body: Record<string, unknown>): void {
   const view = ensureView(session);
   const waypoints = (body.waypoints as Pixel[]) || [];
-  const pixels = waypoints.map((p) => [p.x, p.y]);
+  const controls = waypoints.map((p) => [p.x, p.y] as [number, number]);
+  const pixels = controls.length >= 2 ? smoothImagePolyline(controls) : controls;
   const index = view.isotherms?.length ?? 0;
   if (!view.isotherms) view.isotherms = [];
   view.isotherms.push({
     index,
     pixels,
-    controls: pixels.map((p) => [...p]),
+    controls: controls.map((p) => [...p]),
     field: body.field != null ? String(body.field) : null,
     temperature_C: body.temperature_C != null ? Number(body.temperature_C) : null,
   });

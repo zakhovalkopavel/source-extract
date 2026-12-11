@@ -83,13 +83,17 @@ def reload_draft(session_id: str, body: ReloadDraftBody | None = None) -> dict[s
     return S.public_session(session)
 
 
-@router.get("/sessions/{session_id}/image", dependencies=[Depends(require_admin)])
+@router.get("/sessions/{session_id}/image")
 def session_image(session_id: str) -> FileResponse:
+    """Base scan is loaded by the canvas via ``<img>`` (no Bearer header) — keep public.
+
+    Session ids are UUIDs; mutating routes stay admin-gated.
+    """
     path = _load(session_id)["image"]["path"]
     return FileResponse(path, media_type="image/png")
 
 
-@router.get("/sessions/{session_id}/overlay.png", dependencies=[Depends(require_admin)])
+@router.get("/sessions/{session_id}/overlay.png")
 def session_overlay(
     session_id: str,
     points: bool = True,
@@ -103,10 +107,7 @@ def session_overlay(
     return Response(buf.getvalue(), media_type="image/png")
 
 
-@router.get(
-    "/sessions/{session_id}/reference-overlay.png",
-    dependencies=[Depends(require_admin)],
-)
+@router.get("/sessions/{session_id}/reference-overlay.png")
 def session_reference_overlay(session_id: str) -> FileResponse:
     session = _attach_reference_overlay(_load(session_id))
     path = session["image"].get("referenceOverlayPath")

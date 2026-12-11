@@ -35,7 +35,10 @@ class SourceRegistry:
         file = self.source(ref).get("file")
         if not file:
             raise FileNotFoundError(f"source '{ref}' has no file")
-        return self.root / file
+        path = self.root / file
+        if not path.is_file():
+            raise FileNotFoundError(f"source not found: {path}")
+        return path
 
     def page_offset(self, ref: str) -> int:
         """``pdfPage − printedPage`` from the ``pageMapping`` text (``pdfPage = printedPage + N``)."""

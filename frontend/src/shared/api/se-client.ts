@@ -1,5 +1,8 @@
 import axios from 'axios';
-import { readAdminToken } from '../auth/read-admin-token';
+import {
+  clearExpiredOrInvalidAdminToken,
+  readAdminToken,
+} from '../auth/read-admin-token';
 
 const baseURL = import.meta.env.VITE_SE_API_URL || '/source-extractor/api/v1';
 
@@ -15,6 +18,18 @@ seClient.interceptors.request.use((config) => {
   }
   return config;
 });
+
+seClient.interceptors.response.use(
+  (res) => res,
+  (error) => {
+    const status = error?.response?.status;
+    if (status === 401) {
+      // Stale JWT left in localStorage blocks admin session open; drop it.
+      clearExpiredOrInvalidAdminToken();
+    }
+    return Promise.reject(error);
+  },
+);
 
 export type CommandParam = {
   name: string;

@@ -83,6 +83,31 @@ function apiPath(url: string | undefined): string | null {
   return url.replace(/^\/+/, '');
 }
 
+/** Append ``t=`` without breaking an existing query (e.g. ``draftSource=``). */
+function withCacheBust(path: string, bust: number): string {
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}t=${bust}`;
+}
+
+/**
+ * Load a review PNG through ``seClient`` so Bearer auth is applied.
+ * Plain ``new Image().src = url`` omits Authorization and 401s on gated routes.
+ */
+async function loadAuthImage(apiRelativePath: string): Promise<{
+  img: HTMLImageElement;
+  objectUrl: string;
+}> {
+  const res = await seClient.get(apiRelativePath, { responseType: 'blob' });
+  const objectUrl = URL.createObjectURL(res.data as Blob);
+  const img = new Image();
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error(`Failed to decode image ${apiRelativePath}`));
+    img.src = objectUrl;
+  });
+  return { img, objectUrl };
+}
+
 function hitLabel(hit: Hit, components?: string[]): string {
   if (hit.kind === 'boundary' || hit.kind === 'isotherm' || hit.kind === 'liquidus') {
     return `${hit.kind} #${hit.index}${hit.pointIndex != null ? ` pt ${hit.pointIndex}` : ''}`;
@@ -139,6 +164,7 @@ export function ReviewCanvas({
   const spaceDown = useRef(false);
   const [panning, setPanning] = useState(false);
   const bust = useRef(0);
+  const objectUrls = useRef<{ base?: string; live?: string; ref?: string }>({});
   const scaleRef = useRef(scale);
   const offsetRef = useRef(offset);
   const multiRef = useRef(multi);
@@ -156,45 +182,80 @@ export function ReviewCanvas({
   seedFieldRef.current = seedField;
   seedTempRef.current = seedTemperatureC;
 
+  const revokeObjectUrl = useCallback((key: 'base' | 'live' | 'ref') => {
+    const prev = objectUrls.current[key];
+    if (prev) {
+      URL.revokeObjectURL(prev);
+      delete objectUrls.current[key];
+    }
+  }, []);
+
   const reloadImages = useCallback(() => {
     bust.current += 1;
-    const q = `?t=${bust.current}`;
     const gen = bust.current;
-    const basePath = apiPath(session.image?.url) || `review/sessions/${session.id}/image`;
-    const livePath =
-      apiPath(session.image?.liveOverlayUrl) || `review/sessions/${session.id}/overlay.png`;
-    const base = new Image();
-    base.crossOrigin = 'anonymous';
-    // Keep the previous scan on failure — never blank the canvas after a move.
-    base.onload = () => {
-      if (bust.current === gen) setBaseImg(base);
-    };
-    base.src = `${seClient.defaults.baseURL}/${basePath}${q}`;
+    const basePath = withCacheBust(
+      apiPath(session.image?.url) || `review/sessions/${session.id}/image`,
+      gen,
+    );
+    const livePath = withCacheBust(
+      apiPath(session.image?.liveOverlayUrl) || `review/sessions/${session.id}/overlay.png`,
+      gen,
+    );
+    const refPathRaw = apiPath(session.image?.referenceOverlayUrl || undefined);
+
+    void (async () => {
+      try {
+        const { img, objectUrl } = await loadAuthImage(basePath);
+        if (bust.current !== gen) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        revokeObjectUrl('base');
+        objectUrls.current.base = objectUrl;
+        setBaseImg(img);
+      } catch {
+        // Keep the previous scan on failure — never blank the canvas after a move.
+      }
+    })();
+
     if (opacity.live > 0) {
-      const live = new Image();
-      live.crossOrigin = 'anonymous';
-      live.onload = () => {
-        if (bust.current === gen) setLiveImg(live);
-      };
-      live.onerror = () => {
-        if (bust.current === gen) setLiveImg(null);
-      };
-      live.src = `${seClient.defaults.baseURL}/${livePath}${q}`;
+      void (async () => {
+        try {
+          const { img, objectUrl } = await loadAuthImage(livePath);
+          if (bust.current !== gen) {
+            URL.revokeObjectURL(objectUrl);
+            return;
+          }
+          revokeObjectUrl('live');
+          objectUrls.current.live = objectUrl;
+          setLiveImg(img);
+        } catch {
+          if (bust.current === gen) setLiveImg(null);
+        }
+      })();
     } else {
+      revokeObjectUrl('live');
       setLiveImg(null);
     }
-    const refPath = apiPath(session.image?.referenceOverlayUrl || undefined);
-    if (refPath && opacity.reference > 0) {
-      const ref = new Image();
-      ref.crossOrigin = 'anonymous';
-      ref.onload = () => {
-        if (bust.current === gen) setRefImg(ref);
-      };
-      ref.onerror = () => {
-        if (bust.current === gen) setRefImg(null);
-      };
-      ref.src = `${seClient.defaults.baseURL}/${refPath}${q}`;
+
+    if (refPathRaw && opacity.reference > 0) {
+      const refPath = withCacheBust(refPathRaw, gen);
+      void (async () => {
+        try {
+          const { img, objectUrl } = await loadAuthImage(refPath);
+          if (bust.current !== gen) {
+            URL.revokeObjectURL(objectUrl);
+            return;
+          }
+          revokeObjectUrl('ref');
+          objectUrls.current.ref = objectUrl;
+          setRefImg(img);
+        } catch {
+          if (bust.current === gen) setRefImg(null);
+        }
+      })();
     } else {
+      revokeObjectUrl('ref');
       setRefImg(null);
     }
   }, [
@@ -204,6 +265,7 @@ export function ReviewCanvas({
     session.image?.referenceOverlayUrl,
     opacity.reference,
     opacity.live,
+    revokeObjectUrl,
   ]);
 
   // Base scan only when session / URLs change — NOT after every view edit (that
@@ -212,24 +274,38 @@ export function ReviewCanvas({
     reloadImages();
   }, [reloadImages]);
 
+  useEffect(() => {
+    return () => {
+      revokeObjectUrl('base');
+      revokeObjectUrl('live');
+      revokeObjectUrl('ref');
+    };
+  }, [revokeObjectUrl]);
+
   // Live Pillow overlay (usually opacity 0) — refresh only when the user shows it.
   useEffect(() => {
     if (opacity.live <= 0) return;
     bust.current += 1;
-    const q = `?t=${bust.current}`;
     const gen = bust.current;
-    const livePath =
-      apiPath(session.image?.liveOverlayUrl) || `review/sessions/${session.id}/overlay.png`;
-    const live = new Image();
-    live.crossOrigin = 'anonymous';
-    live.onload = () => {
-      if (bust.current === gen) setLiveImg(live);
-    };
-    live.onerror = () => {
-      if (bust.current === gen) setLiveImg(null);
-    };
-    live.src = `${seClient.defaults.baseURL}/${livePath}${q}`;
-  }, [session.view, session.id, session.image?.liveOverlayUrl, opacity.live]);
+    const livePath = withCacheBust(
+      apiPath(session.image?.liveOverlayUrl) || `review/sessions/${session.id}/overlay.png`,
+      gen,
+    );
+    void (async () => {
+      try {
+        const { img, objectUrl } = await loadAuthImage(livePath);
+        if (bust.current !== gen) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        revokeObjectUrl('live');
+        objectUrls.current.live = objectUrl;
+        setLiveImg(img);
+      } catch {
+        if (bust.current === gen) setLiveImg(null);
+      }
+    })();
+  }, [session.view, session.id, session.image?.liveOverlayUrl, opacity.live, revokeObjectUrl]);
 
   const toImage = useCallback(
     (screen: Point2): Point2 => [(screen[0] - offset[0]) / scale, (screen[1] - offset[1]) / scale],

@@ -18,6 +18,7 @@ import {
   isothermStrokeColor,
   uniqueIsothermTemps,
 } from './curveStyles';
+import { smoothImagePolyline } from '../../../shared/geometry/smooth-polyline';
 import { isMultiSelected, type MarqueeBox } from './multiSelect';
 import { viewInvariants } from './viewInvariants';
 
@@ -458,21 +459,20 @@ export function drawSessionView(
 
   if (seedWaypoints.length) {
     ctx.globalAlpha = 1;
-    strokeCurve(
-      ctx,
-      seedWaypoints.map((p) => [p[0], p[1]]),
-      SEED_STROKE,
-      w * 1.1,
-      true,
-      scale,
-    );
-    drawVertices(
-      ctx,
-      seedWaypoints.map((p) => [p[0], p[1]]),
-      SEED_STROKE,
-      scale,
-      pr,
-    );
+    const controls = seedWaypoints.map((p) => [p[0], p[1]] as [number, number]);
+    // Solid Hermite approximation (same as backend seed), faint dashed chords for click order.
+    if (controls.length >= 2) {
+      strokeCurve(ctx, controls, SEED_STROKE, w * 0.7, true, scale);
+      strokeCurve(
+        ctx,
+        smoothImagePolyline(controls),
+        SEED_STROKE,
+        w * 1.35,
+        false,
+        scale,
+      );
+    }
+    drawVertices(ctx, controls, SEED_STROKE, scale, pr);
   }
 
   ctx.globalAlpha = 1;

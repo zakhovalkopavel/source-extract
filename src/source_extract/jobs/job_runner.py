@@ -71,6 +71,12 @@ class JobRunner:
                 record.state = JobState.FAILED
             record.exit_code = code
             record.append_log(f"Finished with exit code {code}")
+        except SystemExit as exc:  # argparse / CLI exit must not leave job "running"
+            code = int(exc.code) if isinstance(exc.code, int) else 1
+            record.state = JobState.FAILED
+            record.exit_code = code
+            record.error = f"Command exited with code {code}"
+            record.append_log(f"ERROR: command exited with code {code}")
         except Exception as exc:  # noqa: BLE001 — surface to job record
             record.state = JobState.FAILED
             record.exit_code = 1
