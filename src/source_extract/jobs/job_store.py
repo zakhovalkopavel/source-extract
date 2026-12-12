@@ -21,11 +21,17 @@ class JobStore:
 
     def save(self, record: JobRecord) -> None:
         path = self._root / f"{record.job_id}.json"
-        path.write_text(json.dumps(record.to_dict(), indent=2), encoding="utf-8")
+        # Atomic replace — concurrent GET /jobs/{id} must not read a half-written file.
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(record.to_dict(), indent=2), encoding="utf-8")
+        tmp.replace(path)
 
     def load(self, job_id: str) -> JobRecord:
         path = self._root / f"{job_id}.json"
-        data = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_text(encoding="utf-8")
+        if not raw.strip():
+            raise FileNotFoundError(job_id)
+        data = json.loads(raw)
         record = JobRecord(
             job_id=data["id"],
             command_id=data["commandId"],

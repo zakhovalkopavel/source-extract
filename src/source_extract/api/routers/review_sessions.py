@@ -17,6 +17,7 @@ from source_extract.api.routers.review_schemas import (
     ReloadDraftBody,
 )
 from source_extract.review import guidance_cards
+from source_extract.review import review_paths as RP
 from source_extract.review import session as S
 from source_extract.review.confirm_export import ConfirmExport
 from source_extract.review.overlay_draw import render_overlay_image
@@ -27,9 +28,10 @@ router = APIRouter(tags=["review"])
 
 def _load(session_id: str) -> dict[str, Any]:
     try:
-        return S.load_session(session_id)
+        session = S.load_session(session_id)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
+    return session
 
 
 @router.get("/sessions", dependencies=[Depends(require_admin)])
@@ -39,17 +41,20 @@ def list_sessions() -> dict[str, Any]:
 
 @router.post("/sessions", dependencies=[Depends(require_admin)])
 def create_session(body: CreateSessionBody) -> dict[str, Any]:
-    try:
-        session = S.create_session(
-            body.systemId,
-            preferred_source=body.draftSource,
-            force_new=body.forceNew,
-        )
-    except FileNotFoundError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return S.public_session(session)
+    with RP.using_adapter(body.adapterId):
+        try:
+            session = S.create_session(
+                body.systemId,
+                preferred_source=body.draftSource,
+                force_new=body.forceNew,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        session["adapterId"] = body.adapterId
+        S.save_session(session)
+        return S.public_session(session)
 
 
 @router.post("/systems/stub", dependencies=[Depends(require_admin)])
@@ -76,11 +81,12 @@ def get_session(session_id: str) -> dict[str, Any]:
 def reload_draft(session_id: str, body: ReloadDraftBody | None = None) -> dict[str, Any]:
     session = _load(session_id)
     preferred = body.draftSource if body else None
-    try:
-        session = S.reload_draft_from_disk(session, preferred_source=preferred)
-    except (FileNotFoundError, ValueError) as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return S.public_session(session)
+    with RP.using_adapter(session.get("adapterId")):
+        try:
+            session = S.reload_draft_from_disk(session, preferred_source=preferred)
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return S.public_session(session)
 
 
 @router.get("/sessions/{session_id}/image")

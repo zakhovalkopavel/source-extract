@@ -17,9 +17,22 @@ class JobRunner:
 
     def __init__(self, store: JobStore | None = None, max_workers: int = 2) -> None:
         self._store = store or JobStore()
+        self._fail_interrupted()
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="se-job")
         self._cancel: dict[str, threading.Event] = {}
         self._futures: dict[str, Future[int]] = {}
+
+    def _fail_interrupted(self) -> None:
+        """A restart leaves queued/running records with no worker. Mark them failed."""
+        for job_id in self._store.list_ids():
+            record = self._store.load(job_id)
+            if record.state not in {JobState.QUEUED, JobState.RUNNING}:
+                continue
+            record.state = JobState.FAILED
+            record.exit_code = 1
+            record.error = "Job interrupted by a server restart"
+            record.append_log("ERROR: job interrupted by a server restart")
+            self._store.save(record)
 
     def submit(self, command_id: str, params: dict[str, Any]) -> JobRecord:
         record = JobRecord(command_id=command_id, params=params)

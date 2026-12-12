@@ -15,5 +15,7 @@ class AdapterCommandRunner:
         self._command_id = command_id
 
     def __call__(self, params: dict[str, Any]) -> int:
-        adapter = get_registry().get(self._adapter_id)
+        # Analyze / jobs may target another diagram adapter (e.g. aqueous) with the same command id.
+        adapter_id = params.get("adapter_id") or params.get("adapterId") or self._adapter_id
+        adapter = get_registry().get(str(adapter_id))
         return adapter.run_command(self._command_id, params)

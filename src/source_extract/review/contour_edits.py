@@ -19,14 +19,17 @@ from source_extract.review.contour_points import (
     move_point,
 )
 from source_extract.review.contour_seed import add_isotherm, remap_contour, retrace_contour
+from source_extract.review.liquidus_seed import add_liquidus, delete_liquidus
 
 __all__ = [
     "add_boundary",
     "add_isotherm",
+    "add_liquidus",
     "add_point",
     "cycle_arrow",
     "delete_boundary",
     "delete_isotherm",
+    "delete_liquidus",
     "delete_point",
     "delete_points_batch",
     "move_point",

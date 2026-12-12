@@ -20,6 +20,7 @@ import {
 } from './curveStyles';
 import { smoothImagePolyline } from '../../../shared/geometry/smooth-polyline';
 import { isMultiSelected, type MarqueeBox } from './multiSelect';
+import { selectedPointId, selectedPointPixel } from './selected-point-id';
 import { viewInvariants } from './viewInvariants';
 
 function invariantDisplayName(inv: {
@@ -285,6 +286,20 @@ export function drawSessionView(
       false,
       scale,
     );
+    if (showHandles || sel) {
+      const handles = br.handles || [];
+      ctx.globalAlpha = pointA;
+      handles.forEach((pt, j) => {
+        if (!pt) return;
+        const pointHit: Hit = { kind: 'liquidus', index: br.index, pointIndex: j };
+        const pointSel =
+          (selected?.kind === 'liquidus' &&
+            selected.index === br.index &&
+            selected.pointIndex === j) ||
+          isMultiSelected(multi, pointHit);
+        drawVertices(ctx, [pt], pointSel ? PICK_STROKE : BOUNDARY_HANDLE, scale, pointSel ? pr * 1.1 : pr);
+      });
+    }
   }
 
   for (const b of view.boundaries || []) {
@@ -440,6 +455,20 @@ export function drawSessionView(
     ctx.arc(p[0], p[1], (sel ? pr * 1.2 : pr) / scale, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+  }
+
+  const labeled = multi.length ? multi : selected && selected.kind !== 'field' ? [selected] : [];
+  for (const hit of labeled) {
+    if (hit.kind === 'boundary' || hit.kind === 'isotherm' || hit.kind === 'liquidus') {
+      if (hit.pointIndex == null) continue;
+    }
+    const pixel = selectedPointPixel(hit, view);
+    if (!pixel) continue;
+    const id = selectedPointId(hit, view);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = PICK_STROKE;
+    ctx.font = `600 ${12 / scale}px sans-serif`;
+    ctx.fillText(id, pixel[0] + 8 / scale, pixel[1] + 16 / scale);
   }
 
   if (marquee) {

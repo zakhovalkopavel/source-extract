@@ -18,6 +18,18 @@ def session_path(session_id: str) -> Path:
 
 
 def save_session(session: dict[str, Any]) -> None:
+    adapter_id = session.get("adapterId")
+    if adapter_id:
+        try:
+            with RP.using_adapter(str(adapter_id)):
+                _write_session(session)
+            return
+        except KeyError:
+            pass
+    _write_session(session)
+
+
+def _write_session(session: dict[str, Any]) -> None:
     RP.ensure_dirs()
     session["updatedAt"] = _now()
     session["view"] = _build_view(session)
@@ -60,10 +72,54 @@ def _persist_live_overlay(session: dict[str, Any]) -> None:
 
 
 def load_session(session_id: str) -> dict[str, Any]:
-    path = session_path(session_id)
-    if not path.is_file():
+    """Load the session from the work root that owns its adapter.
+
+    A copy left in another adapter's review-sessions folder must not shadow it.
+    """
+    matches = _session_files(session_id)
+    if not matches:
         raise FileNotFoundError(f"Session not found: {session_id}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    bound = RP.sessions_dir().resolve()
+    for path, session in matches:
+        if path.parent.resolve() == bound and _session_belongs_here(path, session):
+            return session
+    for path, session in matches:
+        if _session_belongs_here(path, session):
+            return session
+    return matches[0][1]
+
+
+def _session_files(session_id: str) -> list[tuple[Path, dict[str, Any]]]:
+    paths = [session_path(session_id)]
+    try:
+        from source_extract.adapters.adapter_registry import get_registry
+
+        for adapter in get_registry().list():
+            paths.append(adapter.roots().work / "review-sessions" / f"{session_id}.json")
+    except Exception:
+        pass
+    found: list[tuple[Path, dict[str, Any]]] = []
+    seen: set[Path] = set()
+    for path in paths:
+        resolved = path.resolve()
+        if resolved in seen or not path.is_file():
+            continue
+        seen.add(resolved)
+        found.append((path, json.loads(path.read_text(encoding="utf-8"))))
+    return found
+
+
+def _session_belongs_here(path: Path, session: dict[str, Any]) -> bool:
+    adapter_id = session.get("adapterId")
+    if not adapter_id:
+        return True
+    try:
+        from source_extract.adapters.adapter_registry import get_registry
+
+        owner = get_registry().get(str(adapter_id)).roots().work / "review-sessions"
+    except Exception:
+        return True
+    return path.parent.resolve() == owner.resolve()
 
 
 def list_sessions() -> list[dict[str, Any]]:

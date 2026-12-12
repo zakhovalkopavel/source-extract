@@ -11,11 +11,13 @@ from source_extract.api.routers.review_schemas import (
     AddBoundaryBody,
     AddInvariantBody,
     AddIsothermBody,
+    AddLiquidusBody,
     AddPointBody,
     ArrowsBody,
     CycleArrowBody,
     DeleteBoundaryBody,
     DeleteIsothermBody,
+    DeleteLiquidusBody,
     DeletePointBody,
     DeletePointsBatchBody,
     EnsureNodeInvariantBody,
@@ -208,6 +210,29 @@ def update_isotherm(session_id: str, body: UpdateIsothermBody) -> dict[str, Any]
 def delete_isotherm(session_id: str, body: DeleteIsothermBody) -> dict[str, Any]:
     try:
         return _ok(S.delete_isotherm(_load(session_id), contour_index=body.contourIndex))
+    except IndexError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/sessions/{session_id}/liquidus")
+def add_liquidus(session_id: str, body: AddLiquidusBody) -> dict[str, Any]:
+    try:
+        return _ok(
+            S.add_liquidus(
+                _load(session_id),
+                kind=body.kind,
+                phase=body.phase,
+                image_waypoints=[[p.x, p.y] for p in body.waypoints],
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/sessions/{session_id}/liquidus/delete")
+def delete_liquidus(session_id: str, body: DeleteLiquidusBody) -> dict[str, Any]:
+    try:
+        return _ok(S.delete_liquidus(_load(session_id), contour_index=body.contourIndex))
     except IndexError as exc:
         raise HTTPException(400, str(exc)) from exc
 

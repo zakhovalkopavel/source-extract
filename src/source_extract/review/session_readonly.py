@@ -98,6 +98,8 @@ def _readonly_image_meta(
 def build_readonly_session(
     system_id: str,
     preferred_source: str | None = None,
+    *,
+    adapter_id: str | None = None,
 ) -> dict[str, Any]:
     """In-memory reviewing session shaped like create_session, never saved."""
     draft_kind, draft_path = _resolve_draft_path(system_id, preferred=preferred_source)
@@ -149,6 +151,7 @@ def build_readonly_session(
         "id": session_id,
         "systemId": draft_path.stem,
         "system": draft.get("system", system_id),
+        "adapterId": adapter_id or "phase-diagrams",
         "draftSource": draft_kind,
         "diagramKind": "binary" if binary else "ternary",
         "pixelOrigin": list(pixel_origin),
@@ -173,12 +176,25 @@ def build_readonly_session(
     return session
 
 
+def _draft_query(session: dict[str, Any]) -> str:
+    """Query string so guest image/draft URLs hit the correct adapter roots."""
+    params: list[str] = []
+    adapter_id = session.get("adapterId")
+    if adapter_id:
+        params.append(f"adapterId={adapter_id}")
+    draft_source = session.get("draftSource")
+    if draft_source:
+        params.append(f"draftSource={draft_source}")
+    return f"?{'&'.join(params)}" if params else ""
+
+
 def public_readonly_draft(session: dict[str, Any]) -> dict[str, Any]:
     """Public session JSON with draft image URLs (no review-sessions paths)."""
     session = _attach_reference_overlay(copy.deepcopy(session))
     system_id = session["systemId"]
     draft_source = session.get("draftSource")
-    source_q = f"?draftSource={draft_source}" if draft_source else ""
+    adapter_id = session.get("adapterId") or "phase-diagrams"
+    source_q = _draft_query(session)
     has_ref = bool(session["image"].get("hasReferenceOverlay"))
     missing_iso_t = isotherms_missing_temperature(session)
     diagram_kind = session.get("diagramKind") or (
@@ -188,6 +204,7 @@ def public_readonly_draft(session: dict[str, Any]) -> dict[str, Any]:
         "id": session["id"],
         "systemId": system_id,
         "system": session["system"],
+        "adapterId": adapter_id,
         "draftSource": draft_source,
         "diagramKind": diagram_kind,
         "pixelOrigin": session.get("pixelOrigin"),

@@ -41,6 +41,11 @@ export function CurveEditPanel({
       ? session.view?.boundaries?.find((c) => c.index === selected.index) ||
         session.view?.boundaries?.[selected.index]
       : null;
+  const liquidus =
+    selected?.kind === 'liquidus'
+      ? session.view?.liquidus?.find((c) => c.index === selected.index) ||
+        session.view?.liquidus?.[selected.index]
+      : null;
 
   useEffect(() => {
     if (!selected) {
@@ -74,6 +79,10 @@ export function CurveEditPanel({
     if (!selected) return;
     setSaving(true);
     try {
+      if (selected.kind === 'liquidus') {
+        onStatus(`Liquidus #${selected.index} is deleted as a whole curve`);
+        return;
+      }
       if (selected.kind === 'isotherm') {
         const temperature_C = Number(temp);
         if (!Number.isFinite(temperature_C)) {
@@ -129,7 +138,11 @@ export function CurveEditPanel({
       <Typography variant="subtitle2">
         Curve edit — {selected.kind} #{selected.index}
       </Typography>
-      {selected.kind === 'isotherm' ? (
+      {selected.kind === 'liquidus' ? (
+        <Typography variant="body2" color="text.secondary">
+          {liquidus?.phase ? `Phase ${liquidus.phase}` : 'Liquidus branch'}
+        </Typography>
+      ) : selected.kind === 'isotherm' ? (
         <>
           {missingTemp && (
             <Typography variant="caption" color="error">
@@ -179,16 +192,23 @@ export function CurveEditPanel({
           Boundary not in view
         </Typography>
       )}
+      {!liquidus && selected.kind === 'liquidus' && (
+        <Typography variant="caption" color="warning.main">
+          Liquidus not in view
+        </Typography>
+      )}
       <Stack direction="row" spacing={1}>
-        <Button
-          variant="contained"
-          size="small"
-          disabled={busy || saving}
-          onClick={() => void save()}
-          sx={{ textTransform: 'none' }}
-        >
-          Save
-        </Button>
+        {selected.kind !== 'liquidus' && (
+          <Button
+            variant="contained"
+            size="small"
+            disabled={busy || saving}
+            onClick={() => void save()}
+            sx={{ textTransform: 'none' }}
+          >
+            Save
+          </Button>
+        )}
         <Button
           variant="outlined"
           size="small"

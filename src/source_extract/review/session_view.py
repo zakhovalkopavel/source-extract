@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from source_extract.review.barycentric import corners_from_calibration, normalize_wt
+from source_extract.diagrams.tracing.curve_constructor import evaluate_constructed_curve
 from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft, liquidus_x_wt
 from source_extract.review.retrace import (
     control_wt_to_smooth_image_pixels,
@@ -58,12 +59,18 @@ def _build_binary_view(session: dict[str, Any]) -> dict[str, Any]:
     liquidus = []
     for i, branch in enumerate(draft.get("liquidus") or []):
         pts = branch.get("points") or []
-        pixels = []
+        handles = []
         for pt in pts:
             if not isinstance(pt, (list, tuple)) or len(pt) < 2:
                 continue
             page_xy = axes.to_pixel(float(pt[0]), float(pt[1]))
-            pixels.append(_page_to_image_pixel(page_xy, page_origin=origin))  # type: ignore[arg-type]
+            handles.append(_page_to_image_pixel(page_xy, page_origin=origin))  # type: ignore[arg-type]
+        fits = branch.get("fits") or []
+        if fits:
+            drawn = evaluate_constructed_curve(fits, axes)
+            pixels = [_page_to_image_pixel(page_xy, page_origin=origin) for page_xy in drawn]  # type: ignore[arg-type]
+        else:
+            pixels = list(handles)
         liquidus.append(
             {
                 "id": f"liquidus-{i}",
@@ -74,6 +81,7 @@ def _build_binary_view(session: dict[str, Any]) -> dict[str, Any]:
                 "status": branch.get("status"),
                 "points": pts,
                 "pixels": pixels,
+                "handles": handles,
                 "provenance": session["provenance"].get("liquidus", {}).get(str(i), "auto"),
             }
         )

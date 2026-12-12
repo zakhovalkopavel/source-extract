@@ -10,7 +10,7 @@ NBS_ENTRY_V1 = FormatVersion(format_id="nbs-entry", version=1)
 HEAT_TREATMENT_INDEX_V1 = FormatVersion(format_id="heat-treatment-index", version=1)
 QUENCH_COOLING_CURVE_V1 = FormatVersion(format_id="quench-cooling-curve", version=1)
 QUENCH_HTC_PROFILE_V1 = FormatVersion(format_id="quench-htc-profile", version=1)
-QUENCHANT_PROPERTY_V1 = FormatVersion(format_id="quenchant-property", version=1)
+WATER_SALT_SOLUTION_V1 = FormatVersion(format_id="water-salt-solution", version=1)
 CCT_DIAGRAM_V1 = FormatVersion(format_id="cct-diagram", version=1)
 SOLUTION_PHASE_EQUILIBRIUM_V1 = FormatVersion(
     format_id="solution-phase-equilibrium", version=1
@@ -34,8 +34,8 @@ _CHANGE_NOTES: dict[tuple[str, int], str] = {
     (QUENCH_HTC_PROFILE_V1.format_id, QUENCH_HTC_PROFILE_V1.version): (
         "Reconstructed h(T_surface) profile linked to a source cooling curve."
     ),
-    (QUENCHANT_PROPERTY_V1.format_id, QUENCHANT_PROPERTY_V1.version): (
-        "Single quenchant property point with confidence and basis."
+    (WATER_SALT_SOLUTION_V1.format_id, WATER_SALT_SOLUTION_V1.version): (
+        "Salt file: T/confidence/basis/units; rows[{concentration, density, viscosity, …}]."
     ),
     (CCT_DIAGRAM_V1.format_id, CCT_DIAGRAM_V1.version): (
         "CCT/TTT diagram: composition, austenitising, phase polylines, hardness labels."
@@ -44,10 +44,10 @@ _CHANGE_NOTES: dict[tuple[str, int], str] = {
         "Water–salt boiling/ice/hydrate branch series with valid range and model kind."
     ),
     (QUENCHANT_MODEL_PARAMETER_V1.format_id, QUENCHANT_MODEL_PARAMETER_V1.version): (
-        "Kobasko/boiling-window parameter series (Ω(Bi), k_F, Ms, q_cr1, HTC vs bath T)."
+        "One file per parameter: basis/units + rows[{T_bath|Bi|form, …columns}]."
     ),
     (QUENCH_COOLING_TIME_TABLE_V1.format_id, QUENCH_COOLING_TIME_TABLE_V1.version): (
-        "Tabulated cooling times by probe position and target temperature."
+        "One file per quenchant: rows[{concentration,temperature,targetTemperature,timeSurface,timeCenter}]."
     ),
 }
 
@@ -74,7 +74,7 @@ class FormatRegistry:
             HEAT_TREATMENT_INDEX_V1,
             QUENCH_COOLING_CURVE_V1,
             QUENCH_HTC_PROFILE_V1,
-            QUENCHANT_PROPERTY_V1,
+            WATER_SALT_SOLUTION_V1,
             CCT_DIAGRAM_V1,
             SOLUTION_PHASE_EQUILIBRIUM_V1,
             QUENCHANT_MODEL_PARAMETER_V1,

@@ -4,6 +4,7 @@ import {
   AccordionSummary,
   Button,
   Divider,
+  MenuItem,
   Stack,
   TextField,
   Typography,
@@ -22,6 +23,8 @@ type Props = {
   /** When false, Analyze / reload / restore / guidance are hidden. */
   isAdmin?: boolean;
   selectedCurve?: SelectedCurve | null;
+  /** Discussable ids for the current point or node selection. */
+  selectedPointIds?: string[];
   onCurveIndexChange?: (index: number) => void;
   onClearCurve?: () => void;
   /** Delete the whole selected curve. */
@@ -46,6 +49,8 @@ type Props = {
   seedTemperatureC?: string;
   onSeedTemperatureC?: (v: string) => void;
   seedingIsotherm?: boolean;
+  seedingFreezing?: boolean;
+  seedingBoiling?: boolean;
 };
 
 export function ReviewSidePanel({
@@ -53,6 +58,7 @@ export function ReviewSidePanel({
   busy,
   isAdmin = false,
   selectedCurve = null,
+  selectedPointIds = [],
   onCurveIndexChange,
   onClearCurve,
   onDeleteCurve,
@@ -76,6 +82,8 @@ export function ReviewSidePanel({
   seedTemperatureC = '1500',
   onSeedTemperatureC,
   seedingIsotherm = false,
+  seedingFreezing = false,
+  seedingBoiling = false,
 }: Props) {
   return (
     <Stack
@@ -88,6 +96,18 @@ export function ReviewSidePanel({
         pr: 0.5,
       }}
     >
+      {selectedPointIds.length > 0 && (
+        <Stack spacing={0.25}>
+          <Typography variant="caption" color="text.secondary">
+            Selected id
+          </Typography>
+          {selectedPointIds.map((id) => (
+            <Typography key={id} variant="body2" sx={{ userSelect: 'text', fontFamily: 'monospace' }}>
+              {id}
+            </Typography>
+          ))}
+        </Stack>
+      )}
       {(selectedInvariantId || selectedCurve) && (
         <Stack spacing={1}>
           {selectedInvariantId && (
@@ -115,6 +135,36 @@ export function ReviewSidePanel({
           )}
           <Divider />
         </Stack>
+      )}
+
+      {seedingFreezing && (
+        <Stack spacing={0.75} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1 }}>
+          <Typography variant="caption" color="text.secondary">
+            Seed freezing — solid phase along the SLE line
+          </Typography>
+          <TextField
+            size="small"
+            select
+            label="Solid phase"
+            value={seedField}
+            onChange={(e) => onSeedField?.(e.target.value)}
+            fullWidth
+          >
+            {(session.phases || [])
+              .filter((p) => p !== 'boiling')
+              .map((p) => (
+                <MenuItem key={p} value={p}>
+                  {p}
+                </MenuItem>
+              ))}
+          </TextField>
+        </Stack>
+      )}
+
+      {seedingBoiling && (
+        <Typography variant="caption" color="text.secondary">
+          Seed boiling — liquid–vapour curve of the solution
+        </Typography>
       )}
 
       {seedingIsotherm && (
@@ -205,7 +255,7 @@ export function ReviewSidePanel({
             )}
             {!isAdmin && (
               <Typography variant="caption" color="text.secondary">
-                Guest mode — edits stay in this browser tab only. Log in as admin to analyze or save.
+                Guest mode — log in at /admin to Analyze or Confirm.
               </Typography>
             )}
             {session.diagramKind && (

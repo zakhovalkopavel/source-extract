@@ -20,6 +20,10 @@ function contourList(view: SessionView, kind: string) {
     if (!view.isotherms) view.isotherms = [];
     return view.isotherms;
   }
+  if (kind === 'liquidus') {
+    if (!view.liquidus) view.liquidus = [];
+    return view.liquidus;
+  }
   if (!view.boundaries) view.boundaries = [];
   return view.boundaries;
 }
@@ -72,32 +76,88 @@ export function deletePointsBatch(
 ): void {
   const view = ensureView(session);
   const items = (body.items as Array<Record<string, unknown>>) || [];
+  const invIds = new Set<string>();
+  const nodeIdxs = new Set<number>();
+  const byContour = new Map<string, { kind: string; index: number; points: Set<number> }>();
+
   for (const item of items) {
+    const type = String(item.type || '');
     const kind = String(item.contourKind || item.kind || '');
-    if (kind === 'invariant' || item.pointId) {
+    if (type === 'invariant' || kind === 'invariant' || item.pointId) {
       const id = String(item.pointId || item.id || '');
-      view.invariants = (view.invariants || []).filter((p) => p.id !== id);
-      view.points = (view.points || []).filter((p) => p.id !== id);
+      if (id) invIds.add(id);
       continue;
     }
-    if (kind === 'node') {
+    if (type === 'node' || kind === 'node') {
       const nodeIndex = Number(item.nodeIndex ?? item.index);
-      view.nodes = (view.nodes || []).filter(
-        (n) => (n.nodeIndex ?? n.index) !== nodeIndex,
-      );
+      if (Number.isFinite(nodeIndex)) nodeIdxs.add(nodeIndex);
       continue;
     }
     const index = Number(item.contourIndex ?? item.index);
     const pointIndex = Number(item.pointIndex);
+    if (!Number.isFinite(index) || !Number.isFinite(pointIndex)) continue;
+    const contourKind = kind || 'boundary';
+    const key = `${contourKind}:${index}`;
+    const bucket = byContour.get(key) || {
+      kind: contourKind,
+      index,
+      points: new Set<number>(),
+    };
+    bucket.points.add(pointIndex);
+    byContour.set(key, bucket);
+  }
+
+  if (invIds.size) {
+    view.invariants = (view.invariants || []).filter((p) => !invIds.has(p.id));
+    view.points = (view.points || []).filter((p) => !invIds.has(p.id));
+    const draft = session.draft as { invariantPoints?: Array<{ id: string }> } | undefined;
+    if (draft?.invariantPoints) {
+      draft.invariantPoints = draft.invariantPoints.filter((p) => !invIds.has(p.id));
+    }
+  }
+  if (nodeIdxs.size) {
+    view.nodes = (view.nodes || []).filter(
+      (n) => !nodeIdxs.has(Number(n.nodeIndex ?? n.index)),
+    );
+  }
+
+  const contours = [...byContour.values()].sort((a, b) => b.index - a.index);
+  for (const { kind, index, points } of contours) {
     const list = contourList(view, kind) as Array<{
       index: number;
       pixels?: number[][];
       controls?: number[][];
     }>;
-    const curve = list.find((c) => c.index === index) ?? list[index];
-    if (!curve || !Number.isFinite(pointIndex)) continue;
-    curve.pixels = (curve.pixels || []).filter((_, i) => i !== pointIndex);
-    curve.controls = (curve.controls || []).filter((_, i) => i !== pointIndex);
+    const curvePos = list.findIndex((c) => c.index === index);
+    const curve = curvePos >= 0 ? list[curvePos] : list[index];
+    if (!curve) continue;
+    const handleSource = curve.handles || curve.pixels || [];
+    const remainHandles = handleSource.filter((_, i) => !points.has(i));
+    const remain = curve.handles ? remainHandles : (curve.pixels || []).filter((_, i) => !points.has(i));
+    if (remain.length < 2) {
+      const removeAt = curvePos >= 0 ? curvePos : index;
+      if (removeAt >= 0 && removeAt < list.length) list.splice(removeAt, 1);
+      list.forEach((c, i) => {
+        c.index = i;
+      });
+      if (kind === 'liquidus') {
+        const draft = session.draft as { liquidus?: unknown[] } | undefined;
+        if (draft?.liquidus && removeAt >= 0 && removeAt < draft.liquidus.length) {
+          draft.liquidus.splice(removeAt, 1);
+        }
+      }
+      continue;
+    }
+    curve.pixels = remain;
+    if (curve.handles) curve.handles = remainHandles;
+    curve.controls = (curve.controls || []).filter((_, i) => !points.has(i));
+    if (kind === 'liquidus') {
+      const draft = session.draft as { liquidus?: Array<{ points?: unknown[] }> } | undefined;
+      const branch = draft?.liquidus?.[index];
+      if (branch?.points) {
+        branch.points = branch.points.filter((_, i) => !points.has(i));
+      }
+    }
   }
 }
 
@@ -108,6 +168,20 @@ export function deleteCurve(
 ): void {
   const view = ensureView(session);
   const index = Number(body.contourIndex);
+  if (path.includes('liquidus')) {
+    const list = view.liquidus || [];
+    if (!Number.isFinite(index) || index < 0 || index >= list.length) {
+      throw new Error(`Liquidus index ${index} out of range`);
+    }
+    view.liquidus = list
+      .filter((c) => c.index !== index)
+      .map((c, i) => ({ ...c, index: i }));
+    const draft = session.draft as { liquidus?: unknown[] } | undefined;
+    if (draft?.liquidus) {
+      draft.liquidus = draft.liquidus.filter((_, i) => i !== index);
+    }
+    return;
+  }
   if (path.includes('isotherms')) {
     view.isotherms = (view.isotherms || []).filter((c) => c.index !== index);
   } else {
@@ -216,6 +290,24 @@ export function seedBoundary(session: ReviewSession, body: Record<string, unknow
     controls: controls.map((p) => [...p]),
   });
   session.lastBoundaryBuild = { index };
+}
+
+export function seedLiquidus(session: ReviewSession, body: Record<string, unknown>): void {
+  const view = ensureView(session);
+  const waypoints = (body.waypoints as Pixel[]) || [];
+  const pixels = waypoints.map((p) => [p.x, p.y] as [number, number]);
+  const index = view.liquidus?.length ?? 0;
+  if (!view.liquidus) view.liquidus = [];
+  view.liquidus.push({
+    index,
+    pixels,
+    handles: pixels.map((p) => [...p]),
+  });
+  session.lastLiquidusBuild = {
+    index,
+    kind: body.kind != null ? String(body.kind) : undefined,
+    phase: body.phase != null ? String(body.phase) : undefined,
+  };
 }
 
 export function seedIsotherm(session: ReviewSession, body: Record<string, unknown>): void {

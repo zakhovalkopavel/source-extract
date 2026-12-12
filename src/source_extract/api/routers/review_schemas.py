@@ -11,6 +11,7 @@ class CreateSessionBody(BaseModel):
     systemId: str
     draftSource: str | None = None
     forceNew: bool = False
+    adapterId: str = "phase-diagrams"
 
 
 class ReloadDraftBody(BaseModel):
@@ -38,7 +39,7 @@ class DeletePointBody(BaseModel):
 class BatchDeleteItem(BaseModel):
     type: Literal["invariant", "vertex", "node"]
     id: str | None = None
-    kind: Literal["boundary", "isotherm"] | None = None
+    kind: Literal["boundary", "isotherm", "liquidus"] | None = None
     index: int | None = None
     pointIndex: int | None = None
 
@@ -96,6 +97,14 @@ class AddBoundaryBody(BaseModel):
     dashed: bool = False
 
 
+class AddLiquidusBody(BaseModel):
+    """Aqueous binary seed: freezing (SLE solid phase) or boiling (VLE)."""
+
+    kind: Literal["freezing", "boiling"]
+    phase: str | None = None
+    waypoints: list[PixelBody] = Field(min_length=2)
+
+
 class UpdateBoundaryBody(BaseModel):
     contourIndex: int
     fields: list[str | None] | None = None
@@ -114,6 +123,10 @@ class UpdateIsothermBody(BaseModel):
 
 
 class DeleteIsothermBody(BaseModel):
+    contourIndex: int
+
+
+class DeleteLiquidusBody(BaseModel):
     contourIndex: int
 
 

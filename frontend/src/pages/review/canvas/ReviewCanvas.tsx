@@ -4,16 +4,20 @@ import { seClient } from '../../../shared/api/se-client';
 import { mutateReviewSession } from '../../../shared/review/mutate-review-session';
 import {
   isPointHit,
+  isSeedTool,
   type Hit,
   type Point2,
   type ReviewSession,
   type SelectionInfo,
+  type SessionView,
   type ToolMode,
 } from '../types';
 import { CANVAS_BG, IMAGE_POINT_TOL_PX, type ViewOpacity } from './curveStyles';
 import { withDraggedPoint } from './dragPreview';
 import { drawSessionView } from './drawView';
+import { fitImageView } from './fitImageView';
 import { hitTestView } from './hitTest';
+import { selectedPointId } from './selected-point-id';
 import {
   collectPointsInRect,
   hitToBatchItem,
@@ -55,7 +59,7 @@ type Props = {
   /** Live waypoint count for the ToolsRail Commit button. */
   onSeedCount?: (n: number) => void;
   /** After a successful seed commit — parent can switch tool / focus the new curve. */
-  onSeedCommitted?: (curve: { kind: 'boundary' | 'isotherm'; index: number }) => void;
+  onSeedCommitted?: (curve: { kind: 'boundary' | 'isotherm' | 'liquidus'; index: number }) => void;
 };
 
 function isAdditiveModifier(ev: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): boolean {
@@ -108,16 +112,12 @@ async function loadAuthImage(apiRelativePath: string): Promise<{
   return { img, objectUrl };
 }
 
-function hitLabel(hit: Hit, components?: string[]): string {
-  if (hit.kind === 'boundary' || hit.kind === 'isotherm' || hit.kind === 'liquidus') {
-    return `${hit.kind} #${hit.index}${hit.pointIndex != null ? ` pt ${hit.pointIndex}` : ''}`;
-  }
-  if (hit.kind === 'invariant') return `invariant ${hit.id}`;
+function hitLabel(hit: Hit, components?: string[], view?: SessionView): string {
   if (hit.kind === 'frame') {
     const name = components?.[hit.index];
-    return name ? `triangle corner ${name}` : `triangle corner #${hit.index}`;
+    return name ? `triangle corner ${name}` : selectedPointId(hit);
   }
-  return `node #${hit.index}`;
+  return selectedPointId(hit, view);
 }
 
 export function ReviewCanvas({
@@ -163,6 +163,7 @@ export function ReviewCanvas({
   const fieldClickCandidate = useRef<string | null>(null);
   const spaceDown = useRef(false);
   const [panning, setPanning] = useState(false);
+  const fittedKey = useRef<string | null>(null);
   const bust = useRef(0);
   const objectUrls = useRef<{ base?: string; live?: string; ref?: string }>({});
   const scaleRef = useRef(scale);
@@ -271,8 +272,22 @@ export function ReviewCanvas({
   // Base scan only when session / URLs change — NOT after every view edit (that
   // raced the save and cleared the background via onerror).
   useEffect(() => {
+    fittedKey.current = null;
     reloadImages();
   }, [reloadImages]);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!baseImg || !wrap) return;
+    const width = wrap.clientWidth || 800;
+    const height = wrap.clientHeight || 600;
+    const key = `${session.id}:${baseImg.naturalWidth}x${baseImg.naturalHeight}:${width}x${height}`;
+    if (fittedKey.current === key) return;
+    const fitted = fitImageView(width, height, baseImg.naturalWidth, baseImg.naturalHeight, 16);
+    fittedKey.current = key;
+    setScale(fitted.scale);
+    setOffset(fitted.offset);
+  }, [baseImg, session.id]);
 
   useEffect(() => {
     return () => {
@@ -412,11 +427,13 @@ export function ReviewCanvas({
   );
 
   const deleteWholeCurve = useCallback(
-    async (kind: 'boundary' | 'isotherm', index: number) => {
+    async (kind: 'boundary' | 'isotherm' | 'liquidus', index: number) => {
       if (kind === 'boundary') {
         await mutate('/boundaries/delete', { contourIndex: index });
-      } else {
+      } else if (kind === 'isotherm') {
         await mutate('/isotherms/delete', { contourIndex: index });
+      } else {
+        await mutate('/liquidus/delete', { contourIndex: index });
       }
       setSelected(null);
       setMulti([]);
@@ -428,20 +445,21 @@ export function ReviewCanvas({
   const confirmDeleteSelection = useCallback(async () => {
     const hits = multiRef.current;
     const sel = selectedRef.current;
-    // Whole curve wins — handles often land in multi after a near-miss click.
+    const pointHits = hits.filter((hit) => isDeletablePointHit(hit));
+    // Rectangle / Ctrl multi-select deletes every selected point, even if a
+    // whole curve is also highlighted.
+    if (pointHits.length) {
+      const n = pointHits.length;
+      await deletePointRefs(pointHits);
+      onStatus(`Deleted ${n} selected point(s)`);
+      return;
+    }
     if (
       sel &&
-      (sel.kind === 'boundary' || sel.kind === 'isotherm') &&
+      (sel.kind === 'boundary' || sel.kind === 'isotherm' || sel.kind === 'liquidus') &&
       sel.pointIndex == null
     ) {
       await deleteWholeCurve(sel.kind, sel.index);
-      return;
-    }
-    // Prefer multi point selection (nodes / invariants / vertices)
-    if (hits.length) {
-      const n = hits.length;
-      await deletePointRefs(hits);
-      onStatus(`Deleted ${n} selected point(s)`);
       return;
     }
     // Single selected point (invariant / node / vertex) without multi
@@ -462,7 +480,7 @@ export function ReviewCanvas({
     // Whole-curve selection only — a vertex hit must not look like "curve selected".
     const curve =
       selected &&
-      (selected.kind === 'boundary' || selected.kind === 'isotherm') &&
+      (selected.kind === 'boundary' || selected.kind === 'isotherm' || selected.kind === 'liquidus') &&
       selected.pointIndex == null
         ? { kind: selected.kind, index: selected.index }
         : null;
@@ -474,14 +492,16 @@ export function ReviewCanvas({
       !!curve ||
       !!invId ||
       isDeletablePointHit(selected);
+    const pointHits = multi.length ? multi : selected && selected.kind !== 'field' ? [selected] : [];
     onSelectionChange?.({
       pointCount: multi.length,
       curve,
       canDelete,
       invariantId: invId,
       fieldName,
+      pointIds: pointHits.map((hit) => selectedPointId(hit, session.view)),
     });
-  }, [multi, selected, onSelectionChange]);
+  }, [multi, selected, onSelectionChange, session.view]);
 
   // Parent remaps curve index after Save/join — only follow when the prop changes,
   // never rewrite a fresh canvas click back onto a stale external index.
@@ -489,7 +509,7 @@ export function ReviewCanvas({
     if (externalCurveIndex == null) return;
     setSelected((prev) => {
       if (!prev) return prev;
-      if (prev.kind !== 'boundary' && prev.kind !== 'isotherm') return prev;
+      if (prev.kind !== 'boundary' && prev.kind !== 'isotherm' && prev.kind !== 'liquidus') return prev;
       if (prev.index === externalCurveIndex) return prev;
       return { kind: prev.kind, index: externalCurveIndex };
     });
@@ -534,7 +554,7 @@ export function ReviewCanvas({
   }, [seed.length, onSeedCount]);
 
   useEffect(() => {
-    if (tool !== 'seed-boundary' && tool !== 'seed-isotherm' && seed.length) {
+    if (!isSeedTool(tool) && seed.length) {
       setSeed([]);
     }
   }, [tool, seed.length]);
@@ -574,7 +594,7 @@ export function ReviewCanvas({
       if (
         ev.key === 'Escape' &&
         !inField &&
-        (toolRef.current === 'seed-boundary' || toolRef.current === 'seed-isotherm')
+        isSeedTool(toolRef.current)
       ) {
         ev.preventDefault();
         setSeed([]);
@@ -584,7 +604,7 @@ export function ReviewCanvas({
       if (
         (ev.key === 'Enter' || ev.key === 'NumpadEnter') &&
         !inField &&
-        (toolRef.current === 'seed-boundary' || toolRef.current === 'seed-isotherm')
+        isSeedTool(toolRef.current)
       ) {
         ev.preventDefault();
         void commitSeedRef.current().catch((e) => onStatusRef.current(formatApiError(e)));
@@ -599,8 +619,7 @@ export function ReviewCanvas({
       ) {
         if (inField) return;
         ev.preventDefault();
-        const seeding =
-          toolRef.current === 'seed-boundary' || toolRef.current === 'seed-isotherm';
+        const seeding = isSeedTool(toolRef.current);
         if (seeding && seedRef.current.length > 0) {
           setSeed((s) => s.slice(0, -1));
           onStatusRef.current(
@@ -706,14 +725,12 @@ export function ReviewCanvas({
     }
 
     const imgPt = toImage(screen);
-    // Tolerances are image pixels (screen ≈ IMAGE_POINT_TOL_PX * scale).
-    // Select/delete: slightly tighter points so curve-body clicks win.
-    // Move/add: full snap radius so nearby shared vertices are easy to grab.
-    const pointTol =
-      tool === 'select' || tool === 'delete'
-        ? IMAGE_POINT_TOL_PX
-        : IMAGE_POINT_TOL_PX * 1.5;
-    const curveTol = Math.max(IMAGE_POINT_TOL_PX * 2, 8);
+    // Hit radii are screen pixels, converted to image pixels at the current zoom.
+    // The pick radius covers the drawn marker, which stays a constant screen size.
+    const markerPx = Math.max(IMAGE_POINT_TOL_PX, (Number(opacity.pointSize) || 3) + 2);
+    const screenPointTol = tool === 'select' || tool === 'delete' ? markerPx : markerPx * 1.5;
+    const pointTol = screenPointTol / scale;
+    const curveTol = Math.max(screenPointTol * 2, 8) / scale;
     const hit = hitTestView(session.view, imgPt, curveTol, { pointTol });
     const additive = isAdditiveModifier(ev);
 
@@ -739,7 +756,7 @@ export function ReviewCanvas({
         // whole curve so Delete removes boundary #N, not one polyline sample.
         const curveVertex =
           hit &&
-          (hit.kind === 'boundary' || hit.kind === 'isotherm') &&
+          (hit.kind === 'boundary' || hit.kind === 'isotherm' || hit.kind === 'liquidus') &&
           hit.pointIndex != null
             ? hit
             : null;
@@ -754,7 +771,9 @@ export function ReviewCanvas({
             );
             return;
           }
-          if (!wholeSelected) {
+          // Water–salt anchors are the editable nodes. Select picks the handle on the first click.
+          const pickLiquidusHandle = tool === 'select' && curveVertex.kind === 'liquidus';
+          if (!wholeSelected && !pickLiquidusHandle) {
             const curveHit = { kind: curveVertex.kind, index: curveVertex.index } as Hit;
             setSelected(curveHit);
             setMulti([]);
@@ -837,7 +856,7 @@ export function ReviewCanvas({
         if (
           tool === 'delete' &&
           already &&
-          (hit.kind === 'boundary' || hit.kind === 'isotherm')
+          (hit.kind === 'boundary' || hit.kind === 'isotherm' || hit.kind === 'liquidus')
         ) {
           void deleteWholeCurve(hit.kind, hit.index).catch((e) => onStatus(String(e)));
           return;
@@ -1038,7 +1057,7 @@ export function ReviewCanvas({
       return;
     }
 
-    if (tool === 'seed-boundary' || tool === 'seed-isotherm') {
+    if (isSeedTool(tool)) {
       setSeed((s) => [...s, imgPt]);
       return;
     }
@@ -1221,12 +1240,51 @@ export function ReviewCanvas({
   const commitSeed = useCallback(async () => {
     const waypoints = seed;
     const mode = toolRef.current;
-    if (mode !== 'seed-boundary' && mode !== 'seed-isotherm') return;
+    if (!isSeedTool(mode)) return;
     if (waypoints.length < 2) {
       onStatus('Need ≥2 seed waypoints — click the diagram, then Commit / Enter');
       return;
     }
     try {
+      if (mode === 'seed-freezing' || mode === 'seed-boiling') {
+        const kind = mode === 'seed-boiling' ? 'boiling' : 'freezing';
+        const phase =
+          kind === 'boiling'
+            ? 'boiling'
+            : seedFieldRef.current.trim() ||
+              (sessionRef.current.phases || []).find((p) => p !== 'boiling') ||
+              '';
+        if (kind === 'freezing' && (!phase || phase === 'boiling')) {
+          onStatus('Set the solid phase (ice or hydrate) before saving a freezing seed');
+          return;
+        }
+        const next = await mutate('/liquidus', {
+          kind,
+          phase,
+          waypoints: waypoints.map(([x, y]) => ({ x, y })),
+        });
+        setSeed([]);
+        const idx =
+          next.lastLiquidusBuild?.index ??
+          Math.max(0, (next.view?.liquidus?.length || 1) - 1);
+        setSelected({ kind: 'liquidus', index: idx });
+        setMulti([]);
+        setSelectedField(null);
+        onSelectionChange?.({
+          pointCount: 0,
+          curve: null,
+          canDelete: false,
+          invariantId: null,
+          fieldName: null,
+        });
+        onSeedCommitted?.({ kind: 'liquidus', index: idx });
+        onStatus(
+          kind === 'boiling'
+            ? `Seeded boiling branch #${idx}`
+            : `Seeded freezing ${phase} #${idx}`,
+        );
+        return;
+      }
       if (mode === 'seed-boundary') {
         const next = await mutate('/boundaries', {
           waypoints: waypoints.map(([x, y]) => ({ x, y })),
@@ -1297,7 +1355,7 @@ export function ReviewCanvas({
   commitSeedRef.current = commitSeed;
 
   function onDoubleClick() {
-    if (tool === 'seed-boundary' || tool === 'seed-isotherm') void commitSeed();
+    if (isSeedTool(tool)) void commitSeed();
   }
 
   if (!session.view) {

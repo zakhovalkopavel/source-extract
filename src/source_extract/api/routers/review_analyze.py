@@ -19,17 +19,17 @@ router = APIRouter(tags=["review"], dependencies=[Depends(require_admin)])
 
 
 def _is_binary_system(system_id: str, adapter_id: str) -> bool:
-    _ = adapter_id
-    stats = draft_content_stats(system_id)
-    if stats.get("diagramKind") == "binary":
-        return True
-    cfg = RP.dataset_dir() / "configs"
-    for name in (f"{system_id}.config.json", f"{system_id}.curves.config.json"):
-        path = cfg / name
-        data = _load_json(path) if path.is_file() else None
-        if data and len(data.get("components") or []) == 2:
+    with RP.using_adapter(adapter_id):
+        stats = draft_content_stats(system_id)
+        if stats.get("diagramKind") == "binary":
             return True
-    return False
+        cfg = RP.dataset_dir() / "configs"
+        for name in (f"{system_id}.config.json", f"{system_id}.curves.config.json"):
+            path = cfg / name
+            data = _load_json(path) if path.is_file() else None
+            if data and len(data.get("components") or []) == 2:
+                return True
+        return False
 
 
 def _analyze_commands(body: AnalyzeBody) -> list[tuple[str, dict[str, Any]]]:
@@ -57,18 +57,19 @@ def _analyze_commands(body: AnalyzeBody) -> list[tuple[str, dict[str, Any]]]:
 def start_analyze(body: AnalyzeBody) -> dict[str, Any]:
     if body.corners is not None and len(body.corners) != 3:
         raise HTTPException(400, "corners must be exactly 3 values: TOP LEFT RIGHT")
-    steps = _analyze_commands(body)
-    runner = get_runner()
-    # Submit the primary command; follow-ups can be chained by the UI after success
-    command_id, params = steps[0]
-    record = runner.submit(command_id, params)
-    return {
-        "job": record.to_dict(),
-        "pipeline": [c for c, _ in steps],
-        "diagramKind": "binary" if command_id == "extract" else "ternary",
-        "sessionId": body.sessionId,
-        "draftStats": draft_content_stats(body.systemId),
-    }
+    with RP.using_adapter(body.adapterId):
+        steps = _analyze_commands(body)
+        runner = get_runner()
+        # Submit the primary command; follow-ups can be chained by the UI after success
+        command_id, params = steps[0]
+        record = runner.submit(command_id, params)
+        return {
+            "job": record.to_dict(),
+            "pipeline": [c for c, _ in steps],
+            "diagramKind": "binary" if command_id == "extract" else "ternary",
+            "sessionId": body.sessionId,
+            "draftStats": draft_content_stats(body.systemId),
+        }
 
 
 @router.post("/sessions/{session_id}/analyze-reload")
@@ -78,14 +79,15 @@ def analyze_reload(session_id: str) -> dict[str, Any]:
         session = S.load_session(session_id)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
-    try:
-        session = S.reload_draft_from_disk(session)
-    except (FileNotFoundError, ValueError) as exc:
-        raise HTTPException(400, str(exc)) from exc
-    draft = session.get("draft") or {}
-    return {
-        "session": S.public_session(session),
-        "diagramKind": "binary" if is_binary_draft(draft) else "ternary",
-        "draftStats": draft_content_stats(session["systemId"]),
-        "imageExists": Path(session["image"]["path"]).is_file(),
-    }
+    with RP.using_adapter(session.get("adapterId")):
+        try:
+            session = S.reload_draft_from_disk(session)
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        draft = session.get("draft") or {}
+        return {
+            "session": S.public_session(session),
+            "diagramKind": "binary" if is_binary_draft(draft) else "ternary",
+            "draftStats": draft_content_stats(session["systemId"]),
+            "imageExists": Path(session["image"]["path"]).is_file(),
+        }

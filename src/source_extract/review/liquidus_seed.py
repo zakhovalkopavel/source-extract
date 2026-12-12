@@ -1,0 +1,121 @@
+"""Seed a binary liquidus branch from image-pixel waypoints (aqueous freezing / boiling)."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from source_extract.diagrams.tracing.curve_constructor import construct_manual_curve
+from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft
+from source_extract.review.liquidus_curve_refresh import refresh_liquidus_fits
+from source_extract.review.contour_meta import _reindex_provenance
+from source_extract.review.session_persist import _push_undo, save_session
+
+LiquidusSeedKind = Literal["freezing", "boiling"]
+BOILING_PHASE = "boiling"
+
+
+def add_liquidus(
+    session: dict[str, Any],
+    *,
+    kind: LiquidusSeedKind,
+    phase: str | None,
+    image_waypoints: list[list[float]],
+) -> dict[str, Any]:
+    """Append one ``liquidus[]`` branch from ≥2 crop pixels.
+
+    Water–salt diagrams use two seed kinds: **freezing** (solid phase along SLE)
+    and **boiling** (``phase: boiling`` on VLE). Points are stored as
+    ``[wt% x-component, °C]`` via the calibrated binary axes.
+    """
+    if len(image_waypoints) < 2:
+        raise ValueError("Need at least 2 waypoints to seed a liquidus branch")
+    draft = session.get("draft") or {}
+    if not is_binary_draft(draft):
+        raise ValueError("Liquidus seed is only for binary diagrams")
+    if kind not in ("freezing", "boiling"):
+        raise ValueError("kind must be freezing or boiling")
+
+    resolved = _resolved_phase(kind, phase)
+    axes = axes_from_digitization(draft)
+    if axes is None:
+        raise ValueError("Binary draft has no digitization.axes — run Analyze first")
+
+    origin = session["image"]["pageOrigin"]
+    points: list[tuple[float, float]] = []
+    for wp in image_waypoints:
+        page_x = float(wp[0]) + float(origin[0])
+        page_y = float(wp[1]) + float(origin[1])
+        wt, temp = axes.to_data(page_x, page_y)
+        points.append((wt, temp))
+    built = construct_manual_curve(points, axes)
+
+    _push_undo(session)
+    branch = {
+        "phase": resolved,
+        "from": None,
+        "to": None,
+        "status": "extracted",
+        "points": built.points,
+        "fits": built.fits,
+        "construction": "manual",
+        "notes": f"user-seeded {kind} branch",
+    }
+    draft.setdefault("liquidus", []).append(branch)
+    if resolved not in draft.setdefault("phases", []):
+        draft["phases"].append(resolved)
+    idx = len(draft["liquidus"]) - 1
+    session.setdefault("provenance", {}).setdefault("liquidus", {})[str(idx)] = "user"
+    session["_lastLiquidusBuild"] = {"index": idx, "kind": kind, "phase": resolved}
+    save_session(session)
+    return session
+
+
+def delete_liquidus_points(
+    session: dict[str, Any],
+    *,
+    contour_index: int,
+    point_indices: list[int],
+) -> None:
+    """Drop vertices from one liquidus branch. Caller owns the undo step.
+
+    A branch with fewer than two remaining points is removed entirely.
+    """
+    curves = session["draft"].setdefault("liquidus", [])
+    if contour_index < 0 or contour_index >= len(curves):
+        return
+    points = list(curves[contour_index].get("points") or [])
+    drop = sorted({int(i) for i in point_indices if 0 <= int(i) < len(points)}, reverse=True)
+    if len(points) - len(drop) < 2:
+        del curves[contour_index]
+        provenance = session.setdefault("provenance", {})
+        provenance["liquidus"] = _reindex_provenance(
+            provenance.get("liquidus", {}), contour_index
+        )
+        return
+    for pi in drop:
+        del points[pi]
+    curves[contour_index]["points"] = points
+    refresh_liquidus_fits(session, curves[contour_index])
+    session.setdefault("provenance", {}).setdefault("liquidus", {})[str(contour_index)] = "user"
+
+
+def delete_liquidus(session: dict[str, Any], *, contour_index: int) -> dict[str, Any]:
+    """Remove one ``liquidus[]`` branch and reindex provenance."""
+    _push_undo(session)
+    curves = session["draft"].setdefault("liquidus", [])
+    if contour_index < 0 or contour_index >= len(curves):
+        raise IndexError(f"Liquidus index {contour_index} out of range")
+    del curves[contour_index]
+    provenance = session.setdefault("provenance", {})
+    provenance["liquidus"] = _reindex_provenance(provenance.get("liquidus", {}), contour_index)
+    save_session(session)
+    return session
+
+
+def _resolved_phase(kind: LiquidusSeedKind, phase: str | None) -> str:
+    if kind == "boiling":
+        return BOILING_PHASE
+    name = (phase or "").strip()
+    if not name or name == BOILING_PHASE:
+        raise ValueError("Freezing seed needs a solid phase (ice or hydrate)")
+    return name

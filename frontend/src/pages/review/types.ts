@@ -7,15 +7,32 @@ export type ToolMode =
   | 'seed'
   | 'seed-boundary'
   | 'seed-isotherm'
+  | 'seed-freezing'
+  | 'seed-boiling'
   | 'add-invariant';
 
-/** Map UI tool → canvas tool (unified Seed → boundary/isotherm). */
+export type SeedCurveKind = 'boundary' | 'isotherm' | 'freezing' | 'boiling';
+
+/** True while Seed is collecting waypoints (minerals or water–salt). */
+export function isSeedTool(tool: ToolMode): boolean {
+  return (
+    tool === 'seed-boundary' ||
+    tool === 'seed-isotherm' ||
+    tool === 'seed-freezing' ||
+    tool === 'seed-boiling'
+  );
+}
+
+/** Map UI tool → canvas tool (unified Seed → curve kind). */
 export function resolveCanvasTool(
   tool: ToolMode,
-  seedKind: 'boundary' | 'isotherm' = 'boundary',
+  seedKind: SeedCurveKind = 'boundary',
 ): ToolMode {
-  if (tool === 'seed') return seedKind === 'isotherm' ? 'seed-isotherm' : 'seed-boundary';
-  return tool;
+  if (tool !== 'seed') return tool;
+  if (seedKind === 'isotherm') return 'seed-isotherm';
+  if (seedKind === 'freezing') return 'seed-freezing';
+  if (seedKind === 'boiling') return 'seed-boiling';
+  return 'seed-boundary';
 }
 
 export type Point2 = [number, number];
@@ -70,7 +87,9 @@ export type SessionView = {
   }>;
   liquidus?: Array<{
     index: number;
+    phase?: string | null;
     pixels?: number[][];
+    handles?: number[][];
   }>;
   /** Primary-phase field regions (polygons in image pixels). */
   fields?: Array<{
@@ -96,6 +115,8 @@ export type ReviewSession = {
   id: string;
   systemId: string;
   system?: string;
+  /** Adapter that owns this draft (phase-diagrams | aqueous-phase-diagrams | …). */
+  adapterId?: string;
   draftSource?: string;
   diagramKind?: 'binary' | 'ternary';
   /** Guest edits stay in the browser; admin sessions persist on the SE server. */
@@ -124,6 +145,7 @@ export type ReviewSession = {
   lastMoveNote?: unknown;
   lastIsothermBuild?: { index?: number; removedCount?: number; removedCrossed?: number[] };
   lastBoundaryBuild?: { index?: number };
+  lastLiquidusBuild?: { index?: number; kind?: string; phase?: string };
   lastIsothermJoin?: { joined?: boolean; mergedCount?: number; closed?: boolean; index?: number };
   lastTemperaturePropagate?: { corrected?: unknown[]; reason?: string };
   lastInvariantLookup?: {
@@ -169,7 +191,7 @@ export type ReviewSession = {
   lastAddNote?: string;
 };
 
-export type SelectedCurve = { kind: 'boundary' | 'isotherm'; index: number };
+export type SelectedCurve = { kind: 'boundary' | 'isotherm' | 'liquidus'; index: number };
 
 export type SelectionInfo = {
   pointCount: number;
@@ -178,6 +200,8 @@ export type SelectionInfo = {
   canDelete: boolean;
   invariantId?: string | null;
   fieldName?: string | null;
+  /** Discussable ids for the current point or node selection. */
+  pointIds?: string[];
 };
 
 export type Hit =

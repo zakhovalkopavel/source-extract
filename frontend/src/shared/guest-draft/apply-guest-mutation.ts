@@ -15,6 +15,7 @@ import {
   movePoint,
   seedBoundary,
   seedIsotherm,
+  seedLiquidus,
   updateBoundary,
   updateInvariant,
   updateIsotherm,
@@ -50,7 +51,11 @@ export function applyGuestMutation(
   else if (normalized === 'nodes/move') moveNode(next, payload);
   else if (normalized === 'calibration/corners/move') moveCorner(next, payload);
   else if (normalized === 'points/delete-batch') deletePointsBatch(next, payload);
-  else if (normalized === 'boundaries/delete' || normalized === 'isotherms/delete') {
+  else if (
+    normalized === 'boundaries/delete' ||
+    normalized === 'isotherms/delete' ||
+    normalized === 'liquidus/delete'
+  ) {
     deleteCurve(next, normalized, payload);
   } else if (normalized === 'points/add') addPoint(next, payload);
   else if (normalized === 'invariants') addInvariant(next, payload);
@@ -64,6 +69,7 @@ export function applyGuestMutation(
   else if (normalized === 'boundaries/update') updateBoundary(next, payload);
   else if (normalized === 'boundaries') seedBoundary(next, payload);
   else if (normalized === 'isotherms') seedIsotherm(next, payload);
+  else if (normalized === 'liquidus') seedLiquidus(next, payload);
   else if (normalized === 'arrows/cycle') cycleArrow(next, payload);
   else if (normalized === 'nodes/ensure-invariant') ensureNodeInvariant(next, payload);
   else if (SKIP_OPS.has(normalized)) {

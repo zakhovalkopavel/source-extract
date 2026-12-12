@@ -21,6 +21,7 @@ class ReviewItem:
         "track-point-off-curve",
         "isotherm-temperature",
         "isotherm-conflict",
+        "fit-deviation",
     )
 
     kind: str

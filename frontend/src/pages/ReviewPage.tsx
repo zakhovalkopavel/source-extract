@@ -5,6 +5,8 @@ import {
   CircularProgress,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +25,7 @@ import { IsothermLegend } from './review/IsothermLegend';
 import { JobOverlay } from './review/JobOverlay';
 import { ReviewSidePanel } from './review/ReviewSidePanel';
 import { ToolTiles, type SeedCurveKind } from './review/ToolTiles';
-import type { ReviewSession, SelectedCurve, ToolMode } from './review/types';
+import type { ReviewSession, SelectedCurve, SelectionInfo, ToolMode } from './review/types';
 import { resolveCanvasTool } from './review/types';
 
 type SystemRow = {
@@ -40,11 +42,13 @@ type SystemRow = {
   hasImage?: boolean;
 };
 
-const ADAPTER_ID = 'phase-diagrams';
+const MINERAL_ADAPTER = 'phase-diagrams';
+const AQUEOUS_ADAPTER = 'aqueous-phase-diagrams';
 
 export function ReviewPage() {
   const qc = useQueryClient();
   const isAdmin = isAdminAuthenticated();
+  const [adapterId, setAdapterId] = useState(MINERAL_ADAPTER);
   const [filter, setFilter] = useState('');
   const [session, setSession] = useState<ReviewSession | null>(null);
   const [tool, setTool] = useState<ToolMode>('select');
@@ -57,6 +61,7 @@ export function ReviewPage() {
   const [selectionCount, setSelectionCount] = useState(0);
   const [canDelete, setCanDelete] = useState(false);
   const [selectedCurve, setSelectedCurve] = useState<SelectedCurve | null>(null);
+  const [selectedPointIds, setSelectedPointIds] = useState<string[]>([]);
   const [externalCurveIndex, setExternalCurveIndex] = useState<number | null>(null);
   const [invariantId, setInvariantId] = useState('');
   const [focusInvariantId, setFocusInvariantId] = useState<string | null>(null);
@@ -68,6 +73,7 @@ export function ReviewPage() {
   const commitSeedFnRef = useRef<() => void>(() => {});
   const cancelSeedFnRef = useRef<() => void>(() => {});
 
+  const aqueousSeed = adapterId === AQUEOUS_ADAPTER;
   const canvasTool = resolveCanvasTool(tool, seedKind);
 
   const registerDelete = useCallback((fn: () => void) => {
@@ -98,15 +104,10 @@ export function ReviewPage() {
   }
 
   const handleSelectionChange = useCallback(
-    (info: {
-      pointCount: number;
-      curve: SelectedCurve | null;
-      canDelete: boolean;
-      invariantId?: string | null;
-      fieldName?: string | null;
-    }) => {
+    (info: SelectionInfo) => {
       setSelectionCount(info.pointCount);
       setCanDelete(info.canDelete);
+      setSelectedPointIds(info.pointIds || []);
       setSelectedCurve((prev) => {
         const next = info.curve;
         if (!prev && !next) return prev;
@@ -151,9 +152,9 @@ export function ReviewPage() {
   }
 
   const systems = useQuery({
-    queryKey: ['systems', ADAPTER_ID],
+    queryKey: ['systems', adapterId],
     queryFn: async () =>
-      (await seClient.get(`/adapters/${ADAPTER_ID}/systems`)).data as SystemRow[],
+      (await seClient.get(`/adapters/${adapterId}/systems`)).data as SystemRow[],
   });
 
   const filtered = useMemo(() => {
@@ -185,12 +186,12 @@ export function ReviewPage() {
       const openGuest = async () => {
         // Always refetch so pageOrigin / view stay aligned with the server draft
         // (stale sessionStorage can keep a wrong binary origin after fixes).
-        const params = row.draftSource
-          ? `?draftSource=${encodeURIComponent(row.draftSource)}`
-          : '';
+        const q = new URLSearchParams({ adapterId });
+        if (row.draftSource) q.set('draftSource', row.draftSource);
         const draft = (
-          await seClient.get(`/review/drafts/${encodeURIComponent(row.id)}${params}`)
+          await seClient.get(`/review/drafts/${encodeURIComponent(row.id)}?${q}`)
         ).data as ReviewSession;
+        draft.adapterId = adapterId;
         draft.persistence = 'guest';
         draft.validation = { ...(draft.validation || {}), canConfirm: false };
         draft.undoDepth = guestUndoDepth(row.id);
@@ -205,6 +206,7 @@ export function ReviewPage() {
           systemId: row.id,
           draftSource: row.draftSource || null,
           forceNew: false,
+          adapterId,
         };
         const opened = (await seClient.post('/review/sessions', body)).data as ReviewSession;
         opened.persistence = 'server';
@@ -220,13 +222,14 @@ export function ReviewPage() {
     },
     onSuccess: (s) => {
       setSession(s);
-      setSeedField((prev) => prev || s.phases?.[0] || '');
+      const solid = (s.phases || []).find((p) => p !== 'boiling');
+      setSeedField((prev) => prev || solid || s.phases?.[0] || '');
       setSeedCount(0);
       const admin = isAdminAuthenticated() && s.persistence === 'server';
       setStatus(
         admin
           ? `Opened ${s.systemId} (admin — saved on server)`
-          : `Opened ${s.systemId} (guest — edits stay in this tab; log in at /admin for Analyze)`,
+          : `Opened ${s.systemId} (guest — log in at /admin for Analyze and Confirm)`,
       );
       void qc.invalidateQueries({ queryKey: ['review-sessions'] });
     },
@@ -249,6 +252,29 @@ export function ReviewPage() {
     }
   }
 
+  async function reloadAfterAnalyze(active: ReviewSession) {
+    const aid = active.adapterId || adapterId;
+    if (active.persistence === 'server' && isAdminAuthenticated()) {
+      const reloaded = (
+        await seClient.post(`/review/sessions/${active.id}/analyze-reload`)
+      ).data as { session: ReviewSession };
+      reloaded.session.persistence = 'server';
+      reloaded.session.adapterId = reloaded.session.adapterId || aid;
+      setSessionAndPersist(reloaded.session);
+      return;
+    }
+    const q = new URLSearchParams({ adapterId: aid });
+    if (active.draftSource) q.set('draftSource', active.draftSource);
+    const draft = (
+      await seClient.get(`/review/drafts/${encodeURIComponent(active.systemId)}?${q}`)
+    ).data as ReviewSession;
+    draft.adapterId = aid;
+    draft.persistence = 'guest';
+    draft.validation = { ...(draft.validation || {}), canConfirm: false };
+    draft.undoDepth = guestUndoDepth(active.systemId);
+    setSessionAndPersist(draft);
+  }
+
   async function runAnalyze() {
     if (!session || !isAdmin) return;
     setJobOpen(true);
@@ -258,19 +284,15 @@ export function ReviewPage() {
       const started = (
         await seClient.post('/review/analyze', {
           systemId: session.systemId,
-          adapterId: ADAPTER_ID,
-          sessionId: session.id,
+          adapterId: session.adapterId || adapterId,
+          sessionId: session.persistence === 'server' ? session.id : null,
           force: false,
         })
       ).data as { job: { id: string; jobId?: string } };
       const jobId = started.job.jobId || started.job.id;
       const done = await pollJob(jobId);
       if (String(done.state).toLowerCase() === 'succeeded') {
-        const reloaded = (
-          await seClient.post(`/review/sessions/${session.id}/analyze-reload`)
-        ).data as { session: ReviewSession };
-        reloaded.session.persistence = 'server';
-        setSession(reloaded.session);
+        await reloadAfterAnalyze(session);
         setStatus('Analyze complete — draft reloaded');
       } else {
         setStatus(`Analyze ${done.state}`);
@@ -319,6 +341,27 @@ export function ReviewPage() {
         <Typography variant="subtitle1" fontWeight={700}>
           Systems
         </Typography>
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          fullWidth
+          value={adapterId}
+          onChange={(_, v) => {
+            if (!v) return;
+            setAdapterId(v);
+            setSession(null);
+            setStatus('');
+            setSeedKind(v === AQUEOUS_ADAPTER ? 'freezing' : 'boundary');
+            setTool('select');
+          }}
+        >
+          <ToggleButton value={MINERAL_ADAPTER} sx={{ textTransform: 'none', fontSize: 12 }}>
+            Minerals
+          </ToggleButton>
+          <ToggleButton value={AQUEOUS_ADAPTER} sx={{ textTransform: 'none', fontSize: 12 }}>
+            Water–salt
+          </ToggleButton>
+        </ToggleButtonGroup>
         <TextField
           size="small"
           label="Filter"
@@ -359,7 +402,10 @@ export function ReviewPage() {
                 {s.system || s.id}
               </Typography>
               <Typography variant="caption" color="text.secondary" display="block" noWrap>
-                {s.draftSource} · {s.diagramKind} · {s.n_boundaries ?? 0}b / {s.n_isotherms ?? 0}i
+                {s.draftSource} · {s.diagramKind} ·{' '}
+                {s.diagramKind === 'binary'
+                  ? `${s.n_liquidus ?? 0} liq / ${s.n_invariants ?? 0} pts`
+                  : `${s.n_boundaries ?? 0}b / ${s.n_isotherms ?? 0}i`}
               </Typography>
             </Button>
           ))}
@@ -382,6 +428,7 @@ export function ReviewPage() {
               onTool={handleTool}
               seedKind={seedKind}
               onSeedKind={setSeedKind}
+              aqueousSeed={aqueousSeed}
               seedCount={seedCount}
               canDelete={canDelete}
               selectionCount={selectionCount}
@@ -447,6 +494,7 @@ export function ReviewPage() {
                 busy={openSystem.isPending}
                 isAdmin={isAdmin}
                 selectedCurve={selectedCurve}
+                selectedPointIds={selectedPointIds}
                 onCurveIndexChange={(index) => {
                   setSelectedCurve((prev) => (prev ? { ...prev, index } : null));
                   setExternalCurveIndex(index);
@@ -550,6 +598,8 @@ export function ReviewPage() {
                 seedTemperatureC={seedTemperatureC}
                 onSeedTemperatureC={setSeedTemperatureC}
                 seedingIsotherm={tool === 'seed' && seedKind === 'isotherm'}
+                seedingFreezing={tool === 'seed' && seedKind === 'freezing'}
+                seedingBoiling={tool === 'seed' && seedKind === 'boiling'}
               />
             </Stack>
           </>

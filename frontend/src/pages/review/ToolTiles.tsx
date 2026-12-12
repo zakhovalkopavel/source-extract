@@ -20,15 +20,17 @@ import {
   Typography,
 } from '@mui/material';
 import type { ReactNode } from 'react';
-import type { ToolMode } from './types';
+import type { SeedCurveKind, ToolMode } from './types';
 
-export type SeedCurveKind = 'boundary' | 'isotherm';
+export type { SeedCurveKind };
 
 type Props = {
   tool: ToolMode;
   onTool: (t: ToolMode) => void;
   seedKind: SeedCurveKind;
   onSeedKind: (k: SeedCurveKind) => void;
+  /** Water–salt diagrams: Seed is Freezing | Boiling, not Boundary | Isotherm. */
+  aqueousSeed?: boolean;
   seedCount: number;
   canDelete: boolean;
   selectionCount: number;
@@ -87,7 +89,7 @@ const TILES: Array<{
   {
     id: 'seed',
     label: 'Seed',
-    tip: 'Click waypoints to draw a new boundary or isotherm, then Save',
+    tip: 'Click waypoints to draw a new curve, then Save',
     icon: <TimelineOutlinedIcon fontSize="small" />,
   },
   {
@@ -123,6 +125,7 @@ export function ToolTiles({
   onTool,
   seedKind,
   onSeedKind,
+  aqueousSeed = false,
   seedCount,
   canDelete,
   selectionCount,
@@ -243,12 +246,25 @@ export function ToolTiles({
               onChange={(_, v) => v && onSeedKind(v)}
               sx={{ ml: 0.5 }}
             >
-              <ToggleButton value="boundary" sx={{ textTransform: 'none', px: 1.25 }}>
-                Boundary
-              </ToggleButton>
-              <ToggleButton value="isotherm" sx={{ textTransform: 'none', px: 1.25 }}>
-                Isotherm
-              </ToggleButton>
+              {aqueousSeed ? (
+                <>
+                  <ToggleButton value="freezing" sx={{ textTransform: 'none', px: 1.25 }}>
+                    Freezing
+                  </ToggleButton>
+                  <ToggleButton value="boiling" sx={{ textTransform: 'none', px: 1.25 }}>
+                    Boiling
+                  </ToggleButton>
+                </>
+              ) : (
+                <>
+                  <ToggleButton value="boundary" sx={{ textTransform: 'none', px: 1.25 }}>
+                    Boundary
+                  </ToggleButton>
+                  <ToggleButton value="isotherm" sx={{ textTransform: 'none', px: 1.25 }}>
+                    Isotherm
+                  </ToggleButton>
+                </>
+              )}
             </ToggleButtonGroup>
             <Button
               size="small"
@@ -306,7 +322,7 @@ export function ToolTiles({
       </Stack>
 
       {status ? (
-        <Typography variant="caption" color="text.secondary" noWrap>
+        <Typography variant="caption" color="text.secondary" sx={{ userSelect: 'text' }}>
           {status}
         </Typography>
       ) : null}

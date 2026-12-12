@@ -126,7 +126,7 @@ export function hitTestView(
     }
   }
   for (const liq of view.liquidus || []) {
-    const pts = liq.pixels || [];
+    const pts = liq.handles || liq.pixels || [];
     for (let j = 0; j < pts.length; j++) {
       const p = asPt(pts[j]);
       if (!p) continue;
@@ -136,7 +136,23 @@ export function hitTestView(
       }
     }
   }
-  if (bestPoint) return bestPoint.hit;
+  if (bestPoint) {
+    // A handle sitting on an invariant is the same junction. The invariant marker is drawn on top.
+    if (bestPoint.hit.kind === 'liquidus' && bestPoint.hit.pointIndex != null) {
+      const branch = (view.liquidus || []).find((liq) => liq.index === bestPoint!.hit.index);
+      const handle = asPt((branch?.handles || branch?.pixels || [])[bestPoint.hit.pointIndex]);
+      if (handle) {
+        for (const inv of viewInvariants(view)) {
+          const p = asPt(inv.pixel);
+          if (!p) continue;
+          if (dist(p, imgPt) <= pointTol && dist(p, handle) <= pointTol) {
+            return { kind: 'invariant', id: inv.id };
+          }
+        }
+      }
+    }
+    return bestPoint.hit;
+  }
 
   // Curve body (select / highlight / avoid accidental pan).
   // Prefer closer geometry; on a near-tie prefer later curves (drawn on top).

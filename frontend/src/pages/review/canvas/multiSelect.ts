@@ -4,7 +4,12 @@ import { viewInvariants } from './viewInvariants';
 export type BatchDeleteItem =
   | { type: 'invariant'; id: string }
   | { type: 'node'; index: number }
-  | { type: 'vertex'; kind: 'boundary' | 'isotherm'; index: number; pointIndex: number };
+  | {
+      type: 'vertex';
+      kind: 'boundary' | 'isotherm' | 'liquidus';
+      index: number;
+      pointIndex: number;
+    };
 
 function boundaryHandleIndices(pixelCount: number): number[] {
   if (pixelCount <= 0) return [];
@@ -42,7 +47,10 @@ export function nextMultiSelection(prev: Hit[], hit: Hit, additive: boolean): Hi
 export function hitToBatchItem(hit: Hit): BatchDeleteItem | null {
   if (hit.kind === 'invariant') return { type: 'invariant', id: hit.id };
   if (hit.kind === 'node') return { type: 'node', index: hit.index };
-  if ((hit.kind === 'boundary' || hit.kind === 'isotherm') && hit.pointIndex != null) {
+  if (
+    (hit.kind === 'boundary' || hit.kind === 'isotherm' || hit.kind === 'liquidus') &&
+    hit.pointIndex != null
+  ) {
     return {
       type: 'vertex',
       kind: hit.kind,
@@ -109,6 +117,13 @@ export function collectPointsInRect(
         out.push({ kind: 'boundary', index: b.index, pointIndex });
       }
     }
+  }
+  for (const liq of view.liquidus || []) {
+    (liq.handles || liq.pixels || []).forEach((c, pointIndex) => {
+      if (c && c.length >= 2 && inside(c[0], c[1])) {
+        out.push({ kind: 'liquidus', index: liq.index, pointIndex });
+      }
+    });
   }
   return out;
 }

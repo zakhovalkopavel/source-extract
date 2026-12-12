@@ -97,7 +97,7 @@ def delete_points_batch(
     ``items`` entries:
       - ``{"type": "invariant", "id": "..."}``
       - ``{"type": "node", "index": i}``  (pd-nodes index)
-      - ``{"type": "vertex", "kind": "boundary"|"isotherm", "index": i, "pointIndex": j}``
+      - ``{"type": "vertex", "kind": "boundary"|"isotherm"|"liquidus", "index": i, "pointIndex": j}``
     """
     _push_undo(session)
     inv_ids = {it["id"] for it in items if it.get("type") == "invariant" and it.get("id")}
@@ -126,12 +126,17 @@ def delete_points_batch(
         kind = it.get("kind")
         idx = it.get("index")
         pi = it.get("pointIndex")
-        if kind not in ("boundary", "isotherm") or idx is None or pi is None:
+        if kind not in ("boundary", "isotherm", "liquidus") or idx is None or pi is None:
             continue
         by_contour.setdefault((str(kind), int(idx)), []).append(int(pi))
 
     for (kind, cidx) in sorted(by_contour.keys(), key=lambda k: k[1], reverse=True):
         indices = sorted(set(by_contour[(kind, cidx)]), reverse=True)
+        if kind == "liquidus":
+            from source_extract.review.liquidus_seed import delete_liquidus_points
+
+            delete_liquidus_points(session, contour_index=cidx, point_indices=indices)
+            continue
         if kind == "isotherm":
             isos = session["draft"]["isotherms"]
             if cidx < 0 or cidx >= len(isos):

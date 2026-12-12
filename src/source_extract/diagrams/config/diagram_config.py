@@ -31,6 +31,8 @@ class DiagramConfig:
     liquid_immiscibility: dict | None = None
     junction_tolerance_wt: float = 1.5
     stroke_width_px: tuple[float, float] | None = None
+    axis_pointers: bool = False
+    curve_fit: bool = False
     verbatim: dict = field(default_factory=dict)
     name: str = ""
 
@@ -61,6 +63,8 @@ class DiagramConfig:
                 (float(data["strokeWidth_px"][0]), float(data["strokeWidth_px"][1]))
                 if data.get("strokeWidth_px") else None
             ),
+            axis_pointers=bool(data.get("axisPointers", False)),
+            curve_fit=bool(data.get("curveFit", data.get("axisPointers", False))),
             verbatim=dict(data.get("verbatim", {})),
             name=name,
         )

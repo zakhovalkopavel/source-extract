@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageDraw
 from PIL.PngImagePlugin import PngInfo
 
+from source_extract.review import review_paths as RP
 from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft
 from source_extract.review.session_image_refresh import _attach_reference_overlay
 from source_extract.review.session_image_synth import _triangle_page_bbox
@@ -19,29 +20,36 @@ from source_extract.review.session_readonly import build_readonly_session, publi
 router = APIRouter(tags=["review"])
 
 
-def _load_readonly(system_id: str, draft_source: str | None) -> dict[str, Any]:
-    try:
-        return build_readonly_session(system_id, preferred_source=draft_source)
-    except FileNotFoundError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+def _load_readonly(system_id: str, draft_source: str | None, adapter_id: str | None) -> dict[str, Any]:
+    with RP.using_adapter(adapter_id):
+        try:
+            return build_readonly_session(
+                system_id,
+                preferred_source=draft_source,
+                adapter_id=adapter_id,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/drafts/{system_id}")
 def get_readonly_draft(
     system_id: str,
     draftSource: str | None = Query(default=None),
+    adapterId: str | None = Query(default=None),
 ) -> dict[str, Any]:
-    return public_readonly_draft(_load_readonly(system_id, draftSource))
+    return public_readonly_draft(_load_readonly(system_id, draftSource, adapterId))
 
 
 @router.get("/drafts/{system_id}/image")
 def readonly_draft_image(
     system_id: str,
     draftSource: str | None = Query(default=None),
+    adapterId: str | None = Query(default=None),
 ) -> Response:
-    session = _load_readonly(system_id, draftSource)
+    session = _load_readonly(system_id, draftSource, adapterId)
     path = session["image"].get("path") or ""
     if path and Path(path).is_file():
         return FileResponse(path, media_type="image/png")
@@ -77,8 +85,9 @@ def readonly_draft_image(
 def readonly_reference_overlay(
     system_id: str,
     draftSource: str | None = Query(default=None),
+    adapterId: str | None = Query(default=None),
 ) -> FileResponse:
-    session = _attach_reference_overlay(_load_readonly(system_id, draftSource))
+    session = _attach_reference_overlay(_load_readonly(system_id, draftSource, adapterId))
     path = session["image"].get("referenceOverlayPath")
     if not path or not Path(path).is_file():
         raise HTTPException(404, "No reference overlay PNG for this system")
