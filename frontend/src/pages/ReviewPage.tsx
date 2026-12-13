@@ -418,7 +418,7 @@ export function ReviewPage() {
           <Typography color="text.secondary" sx={{ mt: 2 }}>
             Pick a system to edit the diagram.
             {isAdmin
-              ? ' Confirm accepts the reviewed dataset into confirmed/.'
+              ? ' Confirm writes the reviewed system, including curve fits, into the dataset.'
               : ' Guest edits are not saved to the server; log in as admin to Confirm.'}
           </Typography>
         ) : (
@@ -444,12 +444,19 @@ export function ReviewPage() {
               onConfirm={async () => {
                 if (!isAdmin) return;
                 const res = await seClient.post(`/review/sessions/${session.id}/confirm`);
-                const data = res.data as { session?: ReviewSession };
+                const data = res.data as {
+                  session?: ReviewSession;
+                  datasetJson?: string;
+                  summary?: { n_liquidus?: number; n_fits?: number };
+                };
                 if (data.session) {
                   data.session.persistence = 'server';
                   setSession(data.session);
                 }
-                setStatus('Confirmed');
+                const fits = data.summary?.n_fits ?? 0;
+                const curves = data.summary?.n_liquidus ?? 0;
+                const where = data.datasetJson ? ` → ${data.datasetJson}` : '';
+                setStatus(`Confirmed dataset${where} (${curves} curves, ${fits} fits)`);
               }}
               onDeleteSelection={requestDeleteSelection}
               onCommitSeed={requestCommitSeed}

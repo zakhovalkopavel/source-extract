@@ -1,3 +1,4 @@
+import { LIQUIDUS_POINT_RADIUS_PX } from '../../pages/review/canvas/freezing-curve';
 import type { ReviewSession, SessionView } from '../../pages/review/types';
 import { smoothImagePolyline } from '../geometry/smooth-polyline';
 
@@ -38,11 +39,34 @@ export function movePoint(session: ReviewSession, body: Record<string, unknown>)
     index: number;
     pixels?: number[][];
     controls?: number[][];
+    handles?: number[][];
   }>;
   const curve = list.find((c) => c.index === index) ?? list[index];
   if (!curve || !Number.isFinite(pointIndex) || !pixel) return;
   curve.pixels = setPixel(curve.pixels, pointIndex, pixel);
   curve.controls = setPixel(curve.controls, pointIndex, pixel);
+  if (kind === 'liquidus') {
+    const previous = curve.handles?.[pointIndex];
+    curve.handles = setPixel(curve.handles, pointIndex, pixel);
+    if (previous) moveSharedLiquidusHandles(view.liquidus || [], previous, pixel);
+  }
+}
+
+function moveSharedLiquidusHandles(
+  liquidus: Array<{ handles?: number[][]; pixels?: number[][] }>,
+  previous: number[],
+  pixel: Pixel,
+): void {
+  for (const branch of liquidus) {
+    const handles = branch.handles || [];
+    handles.forEach((handle, index) => {
+      if (!handle || handle.length < 2) return;
+      const gap = Math.hypot(handle[0] - previous[0], handle[1] - previous[1]);
+      if (gap > LIQUIDUS_POINT_RADIUS_PX) return;
+      handles[index] = [pixel.x, pixel.y];
+    });
+    branch.handles = handles;
+  }
 }
 
 export function moveInvariant(session: ReviewSession, body: Record<string, unknown>): void {
@@ -148,7 +172,7 @@ export function deletePointsBatch(
       }
       continue;
     }
-    curve.pixels = remain;
+    if (kind !== 'liquidus' || !curve.handles) curve.pixels = remain;
     if (curve.handles) curve.handles = remainHandles;
     curve.controls = (curve.controls || []).filter((_, i) => !points.has(i));
     if (kind === 'liquidus') {
@@ -198,12 +222,65 @@ export function addPoint(session: ReviewSession, body: Record<string, unknown>):
     index: number;
     pixels?: number[][];
     controls?: number[][];
+    handles?: number[][];
   }>;
   const curve = list.find((c) => c.index === index) ?? list[index];
   if (!curve || !pixel) return;
   const pt = [pixel.x, pixel.y];
+  if (kind === 'liquidus') {
+    insertLiquidusAnchor(curve, pt);
+    return;
+  }
   curve.pixels = [...(curve.pixels || []), pt];
   curve.controls = [...(curve.controls || []), pt];
+}
+
+function insertLiquidusAnchor(
+  curve: { pixels?: number[][]; handles?: number[][] },
+  point: number[],
+): void {
+  const handles = [...(curve.handles || [])];
+  const insertAt = liquidusInsertIndex(handles, point);
+  handles.splice(insertAt, 0, point);
+  curve.handles = handles;
+  const pixels = [...(curve.pixels || [])];
+  if (insertAt === 0) pixels.unshift(point);
+  else if (insertAt >= handles.length - 1) pixels.push(point);
+  else {
+    let nearest = 0;
+    let best = Number.POSITIVE_INFINITY;
+    pixels.forEach((pixel, index) => {
+      const gap = Math.hypot(pixel[0] - point[0], pixel[1] - point[1]);
+      if (gap < best) {
+        best = gap;
+        nearest = index;
+      }
+    });
+    pixels.splice(nearest + 1, 0, point);
+  }
+  curve.pixels = pixels;
+}
+
+function liquidusInsertIndex(handles: number[][], point: number[]): number {
+  if (handles.length < 2) return handles.length;
+  const order = handles
+    .map((handle, index) => ({ index, gap: Math.hypot(handle[0] - point[0], handle[1] - point[1]) }))
+    .sort((left, right) => left.gap - right.gap);
+  const nearest = order[0].index;
+  const second = order[1].index;
+  if (betweenAnchors(point, handles[nearest], handles[second])) return Math.max(nearest, second);
+  if (nearest === 0) return 0;
+  if (nearest === handles.length - 1) return handles.length;
+  return second < nearest ? nearest + 1 : nearest;
+}
+
+function betweenAnchors(point: number[], start: number[], end: number[]): boolean {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const span = dx * dx + dy * dy;
+  if (span <= 1e-9) return false;
+  const along = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / span;
+  return along > 0 && along < 1;
 }
 
 export function addInvariant(session: ReviewSession, body: Record<string, unknown>): void {

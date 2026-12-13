@@ -23,13 +23,27 @@ from source_extract.review.session_persist import _push_undo, save_session
 def move_point(
     session: dict[str, Any],
     *,
-    contour_kind: ContourKind,
+    contour_kind: ContourKind | str,
     contour_index: int,
     point_index: int,
     image_pixel: list[float],
 ) -> dict[str, Any]:
     """Move a curve control. Shared co-located points move with it; no reorder."""
     _push_undo(session)
+    if contour_kind == "liquidus":
+        from source_extract.review.binary_axes import is_binary_draft
+        from source_extract.review.binary_point_move import move_binary_liquidus_vertex
+
+        if not is_binary_draft(session.get("draft")):
+            raise ValueError("Liquidus move is only for binary diagrams")
+        move_binary_liquidus_vertex(
+            session,
+            contour_index=contour_index,
+            point_index=point_index,
+            image_pixel=image_pixel,
+        )
+        save_session(session)
+        return session
     from source_extract.review.isotherm_boundary_snap import (
         IMAGE_POINT_TOL_PX,
         snap_image_to_existing_landmark,

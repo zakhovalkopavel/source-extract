@@ -134,11 +134,12 @@ def undo_session(session_id: str) -> dict[str, Any]:
 @router.post("/sessions/{session_id}/confirm", dependencies=[Depends(require_admin)])
 def confirm(session_id: str) -> dict[str, Any]:
     session = _load(session_id)
-    try:
-        result = ConfirmExport.confirm(session)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return {"ok": True, **result, "session": S.public_session(S.load_session(session_id))}
+    with RP.using_adapter(session.get("adapterId")):
+        try:
+            result = ConfirmExport.confirm(session)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, **result, "session": S.public_session(S.load_session(session_id))}
 
 
 @router.post(

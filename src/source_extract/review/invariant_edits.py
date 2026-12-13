@@ -19,6 +19,12 @@ def move_invariant(
 ) -> dict[str, Any]:
     """Move an invariant; co-located curve vertices move with it (no reorder)."""
     _push_undo(session)
+    if is_binary_draft(session.get("draft")):
+        from source_extract.review.binary_point_move import move_binary_invariant
+
+        move_binary_invariant(session, point_id=point_id, image_pixel=image_pixel)
+        save_session(session)
+        return session
     from source_extract.review.isotherm_boundary_snap import (
         IMAGE_POINT_TOL_PX,
         snap_image_to_existing_landmark,

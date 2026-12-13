@@ -10,6 +10,7 @@ from source_extract.review.retrace import (
     polyline_wt_to_image_pixels,
     rebuild_smooth_from_control_wt,
 )
+from source_extract.review.binary_axes import is_binary_draft
 from source_extract.review.session_common import _corners_origin
 
 # Image-pixel radius (screen ≈ this × canvas scale). Shared with point coalesce.
@@ -49,6 +50,8 @@ def snap_image_to_frame_corner(
     radius_px: float = ISOTHERM_BOUNDARY_SNAP_PX,
 ) -> list[float] | None:
     """If within ``radius_px`` of a calibration corner, return that corner pixel."""
+    if is_binary_draft(session.get("draft")):
+        return None
     components, corners, origin = _corners_origin(session)
     if len(components) < 2:
         return None
@@ -79,6 +82,8 @@ def snap_image_to_nearest_boundary(
 
     Frame corners win over boundary projections when both are in range (diagram vertices).
     """
+    if is_binary_draft(session.get("draft")):
+        return None
     frame = snap_image_to_frame_corner(session, image_pixel, radius_px=radius_px)
     components, corners, origin = _corners_origin(session)
     best: tuple[list[float], float] | None = None

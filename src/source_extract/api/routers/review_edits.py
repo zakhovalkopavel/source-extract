@@ -102,12 +102,18 @@ def normalize_points(session_id: str) -> dict[str, Any]:
 @router.post("/sessions/{session_id}/points/add")
 def add_point(session_id: str, body: AddPointBody) -> dict[str, Any]:
     try:
+        session = _load(session_id)
+        pixel = [body.pixel.x, body.pixel.y]
+        if body.contourKind == "liquidus":
+            from source_extract.review.liquidus_point_add import add_liquidus_point
+
+            return _ok(add_liquidus_point(session, contour_index=body.contourIndex, image_pixel=pixel))
         return _ok(
             S.add_point(
-                _load(session_id),
+                session,
                 contour_kind=body.contourKind,
                 contour_index=body.contourIndex,
-                image_pixel=[body.pixel.x, body.pixel.y],
+                image_pixel=pixel,
                 after_index=body.afterIndex,
                 allow_merge=body.allowMerge,
             )

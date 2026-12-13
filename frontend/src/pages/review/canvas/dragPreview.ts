@@ -71,6 +71,12 @@ export function withDraggedPoint(view: SessionView, hit: Hit, pt: Point2): Sessi
       [key]: list.map((c) => {
         if (c.index !== hit.index) return c;
         const pixels = [...(c.pixels || [])];
+        const handles = [...(c.handles || [])];
+        if (hit.kind === 'liquidus') {
+          if (hit.pointIndex! >= handles.length) return c;
+          handles[hit.pointIndex!] = [pt[0], pt[1]];
+          return { ...c, handles };
+        }
         if (hit.pointIndex! >= pixels.length) return c;
         pixels[hit.pointIndex!] = [pt[0], pt[1]];
         return { ...c, pixels };

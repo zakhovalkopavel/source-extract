@@ -31,6 +31,9 @@ def save_session(session: dict[str, Any]) -> None:
 
 def _write_session(session: dict[str, Any]) -> None:
     RP.ensure_dirs()
+    from source_extract.review.liquidus_junction_coalesce import coalesce_liquidus_junctions
+
+    coalesce_liquidus_junctions(session)
     session["updatedAt"] = _now()
     session["view"] = _build_view(session)
     path = session_path(session["id"])

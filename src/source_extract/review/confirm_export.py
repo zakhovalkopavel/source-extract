@@ -1,4 +1,4 @@
-"""Confirm / export a reviewed draft (adapter current root + local confirmed)."""
+"""Confirm / export a reviewed draft into the adapter dataset and the confirmed folder."""
 
 from __future__ import annotations
 

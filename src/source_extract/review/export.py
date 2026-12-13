@@ -1,4 +1,4 @@
-"""Confirm: strip aux metadata and write confirmed system + overlay."""
+"""Confirm: write the reviewed system, including curve fits, into the dataset."""
 
 from __future__ import annotations
 
@@ -45,16 +45,32 @@ def isotherms_missing_temperature(session: dict[str, Any]) -> list[dict[str, Any
 def validate_session_for_confirm(session: dict[str, Any]) -> None:
     """Raise ValueError when the draft is not valid for dataset confirmation."""
     missing = isotherms_missing_temperature(session)
-    if not missing:
+    if missing:
+        labels = ", ".join(
+            f"#{m['index']}" + (f" ({m['field']})" if m.get("field") else "") for m in missing[:12]
+        )
+        more = "" if len(missing) <= 12 else f" … +{len(missing) - 12} more"
+        raise ValueError(
+            f"Cannot confirm: {len(missing)} isotherm(s) lack temperature_C "
+            f"({labels}{more}). Select each isotherm, set °C, and Save."
+        )
+    draft = session.get("draft") or {}
+    if not _is_binary_draft(draft):
         return
-    labels = ", ".join(
-        f"#{m['index']}" + (f" ({m['field']})" if m.get("field") else "") for m in missing[:12]
-    )
-    more = "" if len(missing) <= 12 else f" … +{len(missing) - 12} more"
-    raise ValueError(
-        f"Cannot confirm: {len(missing)} isotherm(s) lack temperature_C "
-        f"({labels}{more}). Select each isotherm, set °C, and Save."
-    )
+    branches = draft.get("liquidus") or []
+    if not branches:
+        raise ValueError("Cannot confirm: the reviewed draft has no liquidus approximations.")
+    bare = [
+        f"{branch.get('phase') or '?'} {branch.get('from')}→{branch.get('to')}"
+        for branch in branches
+        if not branch.get("fits")
+    ]
+    if bare:
+        shown = ", ".join(bare[:8])
+        more = "" if len(bare) <= 8 else f" … +{len(bare) - 8} more"
+        raise ValueError(
+            f"Cannot confirm: {len(bare)} liquidus branch(es) have no curve fits ({shown}{more})."
+        )
 
 
 def _clean_point(inv: dict[str, Any]) -> dict[str, Any]:
@@ -101,6 +117,45 @@ def _clean_isotherm(iso: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_BINARY_SYSTEM_KEYS = (
+    "liquidusSource",
+    "curveModel",
+    "solidRanges",
+    "boilingRange",
+    "notes",
+    "liquidImmiscibility",
+    "solidSolutions",
+    "endMemberSources",
+    "schematicRegion",
+    "unidentifiedLines",
+    "nbsCrossCheck",
+)
+
+
+def _is_binary_draft(draft: dict[str, Any]) -> bool:
+    if draft.get("liquidus"):
+        return True
+    axes = (draft.get("digitization") or {}).get("axes")
+    return isinstance(axes, dict)
+
+
+def _clean_liquidus_branch(branch: dict[str, Any]) -> dict[str, Any]:
+    """Keep the reviewed anchors and fitted spans used in later calculations."""
+    out = {
+        "phase": branch.get("phase"),
+        "from": branch.get("from"),
+        "to": branch.get("to"),
+        "status": branch.get("status", "extracted"),
+        "points": branch.get("points") or [],
+        "fits": branch.get("fits") or [],
+    }
+    if branch.get("construction"):
+        out["construction"] = branch["construction"]
+    if branch.get("notes"):
+        out["notes"] = branch["notes"]
+    return out
+
+
 def build_confirmed_system(session: dict[str, Any]) -> dict[str, Any]:
     draft = session["draft"]
     digitization = dict(draft.get("digitization") or {})
@@ -109,6 +164,7 @@ def build_confirmed_system(session: dict[str, Any]) -> dict[str, Any]:
     ) + "; reviewed and confirmed in source-extract review"
     digitization["confirmedAt"] = datetime.now(timezone.utc).isoformat()
 
+    binary = _is_binary_draft(draft)
     system = {
         "system": draft.get("system"),
         "components": draft.get("components"),
@@ -116,16 +172,54 @@ def build_confirmed_system(session: dict[str, Any]) -> dict[str, Any]:
         "source": draft.get("source"),
         "digitization": digitization,
         "phases": draft.get("phases"),
-        "invariantPoints": [_clean_point(p) for p in draft.get("invariantPoints", [])],
+        "invariantPoints": (
+            [dict(point) for point in draft.get("invariantPoints", [])]
+            if binary
+            else [_clean_point(p) for p in draft.get("invariantPoints", [])]
+        ),
         "boundaryCurves": [_clean_boundary(b) for b in draft.get("boundaryCurves", [])],
         "isotherms": [_clean_isotherm(i) for i in draft.get("isotherms", [])],
     }
     if draft.get("inversions"):
         system["inversions"] = draft["inversions"]
+    if binary:
+        system["liquidus"] = [_clean_liquidus_branch(branch) for branch in draft.get("liquidus") or []]
+        for key in _BINARY_SYSTEM_KEYS:
+            if key in draft:
+                system[key] = draft[key]
     return system
 
 
+def _write_final_dataset(system_id: str, confirmed: dict[str, Any], overlay_path: Path) -> Path:
+    """Write the reviewed system into the adapter dataset and keep the candidate in step."""
+    dataset_path = RP.dataset_dir() / "systems" / f"{system_id}.json"
+    dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(confirmed, indent=2) + "\n"
+    if dataset_path.is_file():
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        backup = RP.work_dir() / "replaced" / f"{system_id}.{stamp}.json"
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        backup.write_text(dataset_path.read_text(encoding="utf-8"), encoding="utf-8")
+    dataset_path.write_text(text, encoding="utf-8")
+    candidate = RP.work_dir() / "candidates" / f"{system_id}.json"
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    candidate.write_text(text, encoding="utf-8")
+    if overlay_path.is_file():
+        overlay_dest = RP.dataset_dir() / "overlays" / f"{system_id}.png"
+        overlay_dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(overlay_path, overlay_dest)
+    return dataset_path
+
+
 def confirm_session(session: dict[str, Any]) -> dict[str, Any]:
+    adapter_id = session.get("adapterId")
+    if adapter_id:
+        with RP.using_adapter(str(adapter_id)):
+            return _confirm_bound_session(session)
+    return _confirm_bound_session(session)
+
+
+def _confirm_bound_session(session: dict[str, Any]) -> dict[str, Any]:
     validate_session_for_confirm(session)
     RP.ensure_dirs()
     system_id = session["systemId"]
@@ -154,19 +248,25 @@ def confirm_session(session: dict[str, Any]) -> dict[str, Any]:
     }
     (out_dir / "audit.json").write_text(json.dumps(audit, indent=2) + "\n", encoding="utf-8")
 
+    dataset_path = _write_final_dataset(system_id, confirmed, overlay_path)
+
     session["status"] = "confirmed"
     from source_extract.review.session_persist import save_session
 
     save_session(session)
 
+    liquidus = confirmed.get("liquidus") or []
     return {
         "systemId": system_id,
         "directory": str(out_dir),
         "systemJson": str(json_path),
+        "datasetJson": str(dataset_path),
         "overlay": str(overlay_path),
         "summary": {
             "n_invariants": len(confirmed["invariantPoints"]),
             "n_boundaries": len(confirmed["boundaryCurves"]),
             "n_isotherms": len(confirmed["isotherms"]),
+            "n_liquidus": len(liquidus),
+            "n_fits": sum(len(branch.get("fits") or []) for branch in liquidus),
         },
     }

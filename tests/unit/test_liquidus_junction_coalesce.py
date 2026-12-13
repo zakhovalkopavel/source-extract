@@ -1,0 +1,69 @@
+"""Liquidus anchors within one coordinate become one point."""
+
+from __future__ import annotations
+
+from source_extract.review.liquidus_junction_coalesce import coalesce_liquidus_junctions
+
+
+def test_near_section_ends_become_one_point() -> None:
+    session = _session()
+    changed = coalesce_liquidus_junctions(session)
+    assert changed
+    left = session["draft"]["liquidus"][0]["points"][-1]
+    right = session["draft"]["liquidus"][1]["points"][0]
+    assert left == right
+    assert left == [30.5, -2.9]
+
+
+def _session() -> dict:
+    return {
+        "id": "liquidus-junction",
+        "systemId": "h2o-mgcl2",
+        "draft": {
+            "system": "H2O-MgCl2",
+            "components": ["H2O", "MgCl2"],
+            "digitization": {
+                "axes": {
+                    "xComponent": "MgCl2",
+                    "otherComponent": "H2O",
+                    "x": {"values": [0.0, 50.0], "pixels": [100.0, 600.0]},
+                    "y": {"values": [200.0, 0.0], "pixels": [50.0, 450.0]},
+                    "bottomSlope": 0.0,
+                    "leftSlope": 0.0,
+                    "refPixel": [100.0, 450.0],
+                }
+            },
+            "invariantPoints": [],
+            "liquidus": [
+                {
+                    "phase": "MgCl2·12H2O",
+                    "points": [[21.0, -17.0], [30.5, -2.9]],
+                    "fits": [
+                        {
+                            "kind": "explicit",
+                            "variable": "wt",
+                            "degree": 1,
+                            "coefficients": [-17.0, 1.4842105263157894],
+                            "from": [21.0, -17.0],
+                            "to": [30.5, -2.9],
+                        }
+                    ],
+                },
+                {
+                    "phase": "MgCl2·12H2O",
+                    "points": [[30.4, -2.9], [32.2, -4.7]],
+                    "fits": [
+                        {
+                            "kind": "explicit",
+                            "variable": "wt",
+                            "degree": 1,
+                            "coefficients": [-2.9, 0.0],
+                            "from": [30.4, -2.9],
+                            "to": [32.2, -4.7],
+                        }
+                    ],
+                },
+            ],
+        },
+        "image": {"pageOrigin": [0.0, 0.0]},
+    }

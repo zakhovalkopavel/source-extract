@@ -19,6 +19,10 @@ import {
   uniqueIsothermTemps,
 } from './curveStyles';
 import { smoothImagePolyline } from '../../../shared/geometry/smooth-polyline';
+import {
+  freezingCurveSelected,
+  handleAlreadyDrawn,
+} from './freezing-curve';
 import { isMultiSelected, type MarqueeBox } from './multiSelect';
 import { selectedPointId, selectedPointPixel } from './selected-point-id';
 import { viewInvariants } from './viewInvariants';
@@ -271,12 +275,10 @@ export function drawSessionView(
     }
   }
 
+  const drawnLiquidusHandles: number[][] = [];
   for (const br of view.liquidus || []) {
     if (!br.pixels || br.pixels.length < 2) continue;
-    const sel =
-      selected?.kind === 'liquidus' &&
-      selected.index === br.index &&
-      selected.pointIndex == null;
+    const sel = freezingCurveSelected(selected, view.liquidus, br.index);
     ctx.globalAlpha = curveA;
     strokeCurve(
       ctx,
@@ -291,6 +293,8 @@ export function drawSessionView(
       ctx.globalAlpha = pointA;
       handles.forEach((pt, j) => {
         if (!pt) return;
+        if (handleAlreadyDrawn(drawnLiquidusHandles, pt)) return;
+        drawnLiquidusHandles.push(pt);
         const pointHit: Hit = { kind: 'liquidus', index: br.index, pointIndex: j };
         const pointSel =
           (selected?.kind === 'liquidus' &&

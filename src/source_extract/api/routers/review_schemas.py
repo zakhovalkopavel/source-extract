@@ -24,7 +24,7 @@ class PixelBody(BaseModel):
 
 
 class MovePointBody(BaseModel):
-    contourKind: Literal["boundary", "isotherm"]
+    contourKind: Literal["boundary", "isotherm", "liquidus"]
     contourIndex: int
     pointIndex: int
     pixel: PixelBody
@@ -49,7 +49,7 @@ class DeletePointsBatchBody(BaseModel):
 
 
 class AddPointBody(BaseModel):
-    contourKind: Literal["boundary", "isotherm"]
+    contourKind: Literal["boundary", "isotherm", "liquidus"]
     contourIndex: int
     pixel: PixelBody
     afterIndex: int | None = None

@@ -172,6 +172,9 @@ def build_readonly_session(
         assign_isotherm_temps_from_labels(session)
     else:
         session["nodes"] = []
+        from source_extract.review.liquidus_junction_coalesce import coalesce_liquidus_junctions
+
+        coalesce_liquidus_junctions(session)
     session["view"] = _build_view(session)
     return session
 

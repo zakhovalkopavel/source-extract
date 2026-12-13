@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from source_extract.diagrams.tracing.curve_constructor import construct_manual_curve
 from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft
-from source_extract.review.liquidus_curve_refresh import refresh_liquidus_fits
+from source_extract.review.liquidus_curve_refresh import fits_after_delete, refresh_liquidus_fits
 from source_extract.review.contour_meta import _reindex_provenance
 from source_extract.review.session_persist import _push_undo, save_session
 
@@ -92,10 +92,17 @@ def delete_liquidus_points(
             provenance.get("liquidus", {}), contour_index
         )
         return
+    old_points = [tuple(point[:2]) for point in points if isinstance(point, (list, tuple)) and len(point) >= 2]
+    old_fits = list(curves[contour_index].get("fits") or [])
     for pi in drop:
         del points[pi]
     curves[contour_index]["points"] = points
-    refresh_liquidus_fits(session, curves[contour_index])
+    kept = fits_after_delete(session, old_points, old_fits, points)
+    if kept is None:
+        refresh_liquidus_fits(session, curves[contour_index])
+    else:
+        curves[contour_index]["fits"] = kept
+        curves[contour_index]["construction"] = "stroke"
     session.setdefault("provenance", {}).setdefault("liquidus", {})[str(contour_index)] = "user"
 
 

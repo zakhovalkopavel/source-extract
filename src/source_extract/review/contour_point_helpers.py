@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from source_extract.review.binary_axes import is_binary_draft
 from source_extract.review.nodes_attach import _stored_to_image_pixel
 from source_extract.review.retrace import polyline_wt_to_image_pixels, rebuild_smooth_from_control_wt
 from source_extract.review.session_common import ContourKind, _corners_origin
@@ -66,6 +67,10 @@ def _list_discrete_landmarks(session: dict[str, Any]) -> list[dict[str, Any]]:
     and calibration triangle corners. Shared vertices across curves are OK —
     coalesce / snap reuse these instead of inventing near-duplicates.
     """
+    if is_binary_draft(session.get("draft")):
+        from source_extract.review.binary_point_move import binary_landmarks
+
+        return binary_landmarks(session)
     components, corners, origin = _corners_origin(session)
     draft = session["draft"]
     stored_origin = session.get("pixelOrigin") or draft.get("digitization", {}).get(

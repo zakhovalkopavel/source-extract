@@ -16,6 +16,10 @@ import { CANVAS_BG, IMAGE_POINT_TOL_PX, type ViewOpacity } from './curveStyles';
 import { withDraggedPoint } from './dragPreview';
 import { drawSessionView } from './drawView';
 import { fitImageView } from './fitImageView';
+import {
+  connectedFreezingIndexes,
+  nearestFreezingSection,
+} from './freezing-curve';
 import { hitTestView } from './hitTest';
 import { selectedPointId } from './selected-point-id';
 import {
@@ -433,13 +437,24 @@ export function ReviewCanvas({
       } else if (kind === 'isotherm') {
         await mutate('/isotherms/delete', { contourIndex: index });
       } else {
-        await mutate('/liquidus/delete', { contourIndex: index });
+        const indexes = connectedFreezingIndexes(session.view?.liquidus, index);
+        for (const contourIndex of [...indexes].reverse()) {
+          await mutate('/liquidus/delete', { contourIndex });
+        }
+        setSelected(null);
+        setMulti([]);
+        onStatus(
+          indexes.length > 1
+            ? `Deleted freezing curve ${indexes.map((item) => `L${item}`).join(' ')}`
+            : `Deleted ${kind} #${index}`,
+        );
+        return;
       }
       setSelected(null);
       setMulti([]);
       onStatus(`Deleted ${kind} #${index}`);
     },
-    [mutate, onStatus],
+    [mutate, onStatus, session.view],
   );
 
   const confirmDeleteSelection = useCallback(async () => {
@@ -499,7 +514,10 @@ export function ReviewCanvas({
       canDelete,
       invariantId: invId,
       fieldName,
-      pointIds: pointHits.map((hit) => selectedPointId(hit, session.view)),
+      pointIds:
+        curve?.kind === 'liquidus'
+          ? connectedFreezingIndexes(session.view?.liquidus, curve.index).map((index) => `L${index}`)
+          : pointHits.map((hit) => selectedPointId(hit, session.view)),
     });
   }, [multi, selected, onSelectionChange, session.view]);
 
@@ -679,7 +697,7 @@ export function ReviewCanvas({
   async function persistMove(hit: Hit, imgPt: Point2) {
     if (!isPointHit(hit)) return;
     const pixel = { x: imgPt[0], y: imgPt[1] };
-    if ((hit.kind === 'boundary' || hit.kind === 'isotherm') && hit.pointIndex != null) {
+    if ((hit.kind === 'boundary' || hit.kind === 'isotherm' || hit.kind === 'liquidus') && hit.pointIndex != null) {
       await mutate('/points/move', {
         contourKind: hit.kind,
         contourIndex: hit.index,
@@ -866,10 +884,18 @@ export function ReviewCanvas({
         setSelected(curveHit);
         setSelectedField(null);
         if (!additive) setMulti([]);
+        const freezingIds =
+          curveHit.kind === 'liquidus'
+            ? connectedFreezingIndexes(session.view?.liquidus, curveHit.index)
+            : [];
+        const curveLabel =
+          freezingIds.length > 1
+            ? `freezing curve ${freezingIds.map((index) => `L${index}`).join(' ')}`
+            : hitLabel(curveHit);
         onStatus(
           tool === 'delete'
-            ? `Selected ${hitLabel(curveHit)} — Delete or click again to remove curve`
-            : `Selected ${hitLabel(curveHit)} — click a handle to edit vertices`,
+            ? `Selected ${curveLabel} — Delete or click again to remove curve`
+            : `Selected ${curveLabel} — click a handle to edit vertices`,
         );
         return;
       }
@@ -898,17 +924,20 @@ export function ReviewCanvas({
     if (tool === 'add') {
       const target =
         selected &&
-        (selected.kind === 'boundary' || selected.kind === 'isotherm')
+        (selected.kind === 'boundary' || selected.kind === 'isotherm' || selected.kind === 'liquidus')
           ? selected
-          : hit && (hit.kind === 'boundary' || hit.kind === 'isotherm')
+          : hit && (hit.kind === 'boundary' || hit.kind === 'isotherm' || hit.kind === 'liquidus')
             ? hit
             : null;
       if (!target) {
-        onStatus('Select an isotherm or boundary first, then Add point');
+        onStatus('Select a curve first, then Add point');
         return;
       }
-      const kind = target.kind as 'boundary' | 'isotherm';
-      const index = target.index;
+      const kind = target.kind as 'boundary' | 'isotherm' | 'liquidus';
+      const index =
+        kind === 'liquidus'
+          ? nearestFreezingSection(session.view?.liquidus, target.index, [imgPt[0], imgPt[1]])
+          : target.index;
       setSelected({ kind, index });
 
       // Click a vertex of another same-kind curve → join into one (ask first).
