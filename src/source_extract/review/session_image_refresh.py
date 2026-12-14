@@ -15,6 +15,7 @@ from source_extract.review.session_image_synth import (
     _clean_scan_crop,
     _copy_pipeline_png_as_base,
     _read_image_meta,
+    _source_is_diagram_crop,
     _ternary_frame_image,
 )
 
@@ -146,9 +147,18 @@ def _refresh_session_image(session: dict[str, Any]) -> dict[str, Any]:
         image: dict[str, Any] | None = None
         if png is not None:
             meta = _read_image_meta(png)
+            origin = tuple(meta["pageOrigin"])  # type: ignore[arg-type]
+            if origin == (0, 0) and not _source_is_diagram_crop(draft, meta):
+                from source_extract.review.binary_axes import axes_from_digitization
+
+                axes = axes_from_digitization(draft)
+                if axes is not None:
+                    x0, y0, _x1, _y1 = axes.page_bbox(margin=60.0)
+                    origin = (int(x0), int(y0))
+                    meta["pageOrigin"] = [origin[0], origin[1]]
             image = _clean_scan_crop(
                 draft,
-                page_origin=tuple(meta["pageOrigin"]),  # type: ignore[arg-type]
+                page_origin=origin,
                 width=int(meta["width"]),
                 height=int(meta["height"]),
                 dest=dest,

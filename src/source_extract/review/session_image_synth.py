@@ -159,11 +159,19 @@ def _ensure_page_render(draft: dict[str, Any]) -> Path | None:
     Returns ``None`` when the PDF is unavailable so callers can use a synthetic frame.
     """
     existing = _render_page_path(draft)
-    if existing is not None:
-        return existing
     source = draft.get("source") or {}
     ref = source.get("ref")
     page = source.get("pdfPage")
+    if existing is not None and ref and page is not None:
+        if _render_matches_source(existing, str(ref)):
+            return existing
+        try:
+            existing.unlink()
+        except OSError:
+            return existing
+        existing = None
+    if existing is not None:
+        return existing
     if not ref or page is None:
         return None
     try:
@@ -174,6 +182,35 @@ def _ensure_page_render(draft: dict[str, Any]) -> Path | None:
     except (OSError, FileNotFoundError, KeyError, ValueError, ImportError):
         return _render_page_path(draft)
     return _render_page_path(draft)
+
+
+def _render_matches_source(render: Path, ref: str) -> bool:
+    """A raster source that was recropped must not keep the previous full-page cache."""
+    try:
+        from source_extract.diagrams.config.source_registry import SourceRegistry
+
+        source = SourceRegistry(RP.dataset_dir()).pdf_path(ref)
+    except (OSError, FileNotFoundError, KeyError, ValueError, ImportError):
+        return True
+    if source.suffix.lower() not in {".png", ".jpg", ".jpeg", ".tif", ".tiff"}:
+        return True
+    try:
+        with Image.open(source) as picture, Image.open(render) as cached:
+            return picture.size == cached.size
+    except OSError:
+        return True
+
+
+def _source_is_diagram_crop(draft: dict[str, Any], meta: dict[str, Any]) -> bool:
+    """True when the page raster is already the diagram crop, so origin 0,0 is real."""
+    render = _ensure_page_render(draft)
+    if render is None:
+        return False
+    try:
+        with Image.open(render) as page:
+            return page.width == int(meta["width"]) and page.height == int(meta["height"])
+    except OSError:
+        return False
 
 
 def _copy_pipeline_png_as_base(png: Path, dest: Path, meta: dict[str, Any]) -> dict[str, Any]:

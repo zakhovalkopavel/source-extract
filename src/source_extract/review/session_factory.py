@@ -170,6 +170,10 @@ def create_session(
                 existing["nodes"] = []
             # Re-crop to the pipeline PNG pageOrigin every open (avoids stale offsets)
             existing = _refresh_session_image(existing)
+            if binary:
+                from source_extract.review.liquidus_move_refit import refit_offstroke_liquidus
+
+                refit_offstroke_liquidus(existing)
             existing["view"] = _build_view(existing)
             save_session(existing)
             return existing
@@ -244,6 +248,9 @@ def create_session(
     else:
         # Re-derive base from atlas page (render on demand) so binary opens show the scan
         session = _refresh_session_image(session)
+        from source_extract.review.liquidus_move_refit import refit_offstroke_liquidus
+
+        refit_offstroke_liquidus(session)
     session["view"] = _build_view(session)
     save_session(session)
     return session

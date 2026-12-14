@@ -36,6 +36,14 @@ def register_builtins(catalog: CommandCatalog) -> None:
     )
     catalog.register(
         _pd(
+            "extract-batch",
+            "Extract pending water-salt drafts",
+            "Write a missing config, then extract every water-salt draft that still has no curves",
+            [P.DATASET, P.WORK_DIR, P.VERBOSE],
+        )
+    )
+    catalog.register(
+        _pd(
             "auto",
             "Auto ternary",
             "Fully automatic ternary from the page alone",

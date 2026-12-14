@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 
 from source_extract.api.deps.require_admin import require_admin
-from source_extract.api.routers.review_schemas import AnalyzeBody
+from source_extract.api.routers.review_schemas import AnalyzeBatchBody, AnalyzeBody
 from source_extract.jobs.job_runner import get_runner
 from source_extract.review import review_paths as RP
 from source_extract.review import session as S
@@ -51,6 +51,14 @@ def _analyze_commands(body: AnalyzeBody) -> list[tuple[str, dict[str, Any]]]:
     if body.step:
         auto_params["step"] = body.step
     return [("auto", auto_params)]
+
+
+@router.post("/analyze-batch")
+def start_analyze_batch(body: AnalyzeBatchBody) -> dict[str, Any]:
+    if body.adapterId != "aqueous-phase-diagrams":
+        raise HTTPException(400, "batch Analyze is for water-salt drafts")
+    record = get_runner().submit("extract-batch", {"adapter_id": body.adapterId})
+    return {"job": record.to_dict(), "pipeline": ["extract-batch"]}
 
 
 @router.post("/analyze")

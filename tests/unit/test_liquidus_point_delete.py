@@ -11,6 +11,31 @@ from source_extract.review.binary_axes import axes_from_digitization
 from source_extract.review.liquidus_seed import delete_liquidus_points
 
 
+def test_delete_junction_end_refits_the_section(monkeypatch) -> None:
+    monkeypatch.setattr("source_extract.review.liquidus_seed.save_session", lambda _session: None)
+    session = _curved_session()
+    axes = axes_from_digitization(session["draft"])
+    assert axes is not None
+    end = axes.to_pixel(40.0, 135.0)
+    session["draft"]["invariantPoints"] = [
+        {
+            "id": "mgcl2-end",
+            "temperature_C": 135.0,
+            "liquid_wt": {"H2O": 60.0, "MgCl2": 40.0},
+            "sources": [{"pixel": [float(end[0]), float(end[1])]}],
+        }
+    ]
+    session["draft"]["liquidus"][0]["from"] = "start"
+    session["draft"]["liquidus"][0]["to"] = "mgcl2-end"
+    session["draft"]["liquidus"][0]["points"] = [[20.0, 55.0], [38.0, 120.0]]
+    delete_liquidus_points(session, contour_index=0, point_indices=[1])
+    branch = session["draft"]["liquidus"][0]
+    assert len(session["draft"]["liquidus"]) == 1
+    assert branch["points"][0] == [20.0, 55.0]
+    assert branch["points"][1] == [40.0, 135.0]
+    assert branch["fits"]
+
+
 def test_delete_liquidus_anchor_keeps_printed_curve(monkeypatch) -> None:
     monkeypatch.setattr("source_extract.review.liquidus_seed.save_session", lambda _session: None)
     session = _curved_session()

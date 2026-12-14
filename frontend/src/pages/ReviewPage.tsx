@@ -302,6 +302,29 @@ export function ReviewPage() {
     }
   }
 
+  async function runAnalyzeBatch() {
+    if (!isAdmin || adapterId !== AQUEOUS_ADAPTER) return;
+    setJobOpen(true);
+    setJobTitle('Analyzing pending water–salt drafts…');
+    setJobLog([]);
+    try {
+      const started = (
+        await seClient.post('/review/analyze-batch', { adapterId })
+      ).data as { job: { id: string; jobId?: string } };
+      const jobId = started.job.jobId || started.job.id;
+      const done = await pollJob(jobId);
+      await qc.invalidateQueries({ queryKey: ['systems', adapterId] });
+      if (session) await reloadAfterAnalyze(session);
+      setStatus(
+        String(done.state).toLowerCase() === 'succeeded'
+          ? 'Batch Analyze complete'
+          : `Batch Analyze ${done.state}`,
+      );
+    } catch (e) {
+      setStatus(String(e));
+    }
+  }
+
   async function doUndo() {
     if (!session) return;
     if (session.persistence === 'guest') {
@@ -369,6 +392,18 @@ export function ReviewPage() {
           onChange={(e) => setFilter(e.target.value)}
           fullWidth
         />
+        {isAdmin && adapterId === AQUEOUS_ADAPTER && (
+          <Button
+            variant="contained"
+            size="small"
+            disabled={jobOpen}
+            onClick={() => void runAnalyzeBatch()}
+            title="Write a missing config, then extract every water–salt draft that still has no curves"
+            sx={{ textTransform: 'none' }}
+          >
+            Analyze pending
+          </Button>
+        )}
         {systems.isLoading && <CircularProgress size={22} />}
         <Box
           sx={{

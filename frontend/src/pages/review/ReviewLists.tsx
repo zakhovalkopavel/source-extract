@@ -1,6 +1,8 @@
 import { Box, Stack, Typography } from '@mui/material';
 import { FIELD_PALETTE } from './canvas/curveStyles';
 import { viewInvariants } from './canvas/viewInvariants';
+import { formatComposition } from './format-composition';
+import { formatPlotTemperature } from './format-plot-temperature';
 import type { ReviewSession } from './types';
 
 type Props = {
@@ -10,14 +12,6 @@ type Props = {
   selectedField?: string | null;
   onSelectField?: (name: string) => void;
 };
-
-function formatComp(comp?: Record<string, number | null | undefined>): string {
-  if (!comp) return '';
-  return Object.entries(comp)
-    .filter(([, v]) => v != null)
-    .map(([k, v]) => `${k} ${Number(v).toFixed(1)}`)
-    .join(' · ');
-}
 
 export function ReviewLists({
   session,
@@ -134,12 +128,12 @@ export function ReviewLists({
                     </Box>
                   ) : (
                     <Box component="span" sx={{ color: 'text.secondary', ml: 0.5 }}>
-                      {inv.temperature_C}°C
+                      {formatPlotTemperature(Number(inv.temperature_C))}°C
                     </Box>
                   )}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" display="block" noWrap>
-                  {formatComp(inv.composition)}
+                  {formatComposition(inv.composition)}
                 </Typography>
               </Box>
             );

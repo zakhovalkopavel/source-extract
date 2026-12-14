@@ -182,6 +182,10 @@ class RemapContourBody(BaseModel):
     dashed: bool | None = None
 
 
+class AnalyzeBatchBody(BaseModel):
+    adapterId: str = "aqueous-phase-diagrams"
+
+
 class AnalyzeBody(BaseModel):
     systemId: str
     adapterId: str = "phase-diagrams"

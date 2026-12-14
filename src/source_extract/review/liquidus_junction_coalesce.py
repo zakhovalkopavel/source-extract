@@ -10,16 +10,14 @@ from source_extract.review.liquidus_move_refit import refit_moved_liquidus
 
 
 def coalesce_liquidus_junctions(session: dict[str, Any]) -> bool:
-    """Snap every near liquidus anchor onto one coordinate. Returns True if the draft changed."""
+    """Snap section ends and near anchors onto one junction coordinate."""
     draft = session.get("draft") or {}
     axes = axes_from_digitization(draft)
     if axes is None:
         return False
     origin = _origin(session)
+    changed = _snap_named_junctions(draft, axes)
     anchors = _anchors(draft, axes, origin)
-    if len(anchors) < 2:
-        return False
-    changed = False
     for cluster in _clusters(anchors):
         if len(cluster) < 2:
             continue
@@ -31,6 +29,8 @@ def coalesce_liquidus_junctions(session: dict[str, Any]) -> bool:
                 continue
             draft["liquidus"][item["branch"]]["points"][item["point"]] = list(point)
             changed = True
+    if _snap_near_invariants(draft, axes, origin):
+        changed = True
     if _drop_repeated_anchors(draft):
         changed = True
     if not changed:
@@ -38,6 +38,70 @@ def coalesce_liquidus_junctions(session: dict[str, Any]) -> bool:
     for branch in draft.get("liquidus") or []:
         refit_moved_liquidus(session, branch)
     return True
+
+
+def invariant_data_point(inv: dict[str, Any], axes) -> list[float] | None:
+    """Composition and temperature of one invariant, from its stored pixel when present."""
+    src = (inv.get("sources") or [{}])[0]
+    page = src.get("pixel")
+    if isinstance(page, (list, tuple)) and len(page) == 2:
+        wt, temp = axes.to_data(float(page[0]), float(page[1]))
+        return [round(float(wt), 1), round(float(temp), 1)]
+    wt = (inv.get("liquid_wt") or {}).get(axes.x_component)
+    temp = inv.get("temperature_C")
+    if wt is None or temp is None:
+        return None
+    return [round(float(wt), 1), round(float(temp), 1)]
+
+
+def _snap_named_junctions(draft: dict[str, Any], axes) -> bool:
+    junctions = {
+        str(inv.get("id")): invariant_data_point(inv, axes)
+        for inv in draft.get("invariantPoints") or []
+        if inv.get("id")
+    }
+    changed = False
+    for branch in draft.get("liquidus") or []:
+        points = branch.get("points") or []
+        if len(points) < 2:
+            continue
+        start = junctions.get(str(branch.get("from") or ""))
+        end = junctions.get(str(branch.get("to") or ""))
+        if start is not None and not _same_point(points[0], start):
+            points[0] = list(start)
+            changed = True
+        if end is not None and not _same_point(points[-1], end):
+            points[-1] = list(end)
+            changed = True
+    return changed
+
+
+def _snap_near_invariants(draft: dict[str, Any], axes, origin: tuple[float, float]) -> bool:
+    junctions = []
+    for inv in draft.get("invariantPoints") or []:
+        point = invariant_data_point(inv, axes)
+        if point is None:
+            continue
+        page = axes.to_pixel(float(point[0]), float(point[1]))
+        junctions.append((point, float(page[0]) - origin[0], float(page[1]) - origin[1]))
+    if not junctions:
+        return False
+    radius2 = POINT_COALESCE_RADIUS_PX * POINT_COALESCE_RADIUS_PX
+    changed = False
+    for branch in draft.get("liquidus") or []:
+        for index, current in enumerate(branch.get("points") or []):
+            if not isinstance(current, (list, tuple)) or len(current) < 2:
+                continue
+            page = axes.to_pixel(float(current[0]), float(current[1]))
+            x = float(page[0]) - origin[0]
+            y = float(page[1]) - origin[1]
+            for point, jx, jy in junctions:
+                if (x - jx) ** 2 + (y - jy) ** 2 > radius2 or _same_point(current, point):
+                    continue
+                branch["points"][index] = list(point)
+                changed = True
+                break
+    return changed
 
 
 def _anchors(draft: dict[str, Any], axes, origin: tuple[float, float]) -> list[dict[str, Any]]:

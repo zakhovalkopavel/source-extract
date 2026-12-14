@@ -1,4 +1,5 @@
-import type { SessionView } from '../types';
+import type { Hit, SessionView } from '../types';
+import { viewInvariants } from './viewInvariants';
 
 /** Pixel radius that treats two liquidus anchors as one point. Matches the review coalesce radius. */
 export const LIQUIDUS_POINT_RADIUS_PX = 4;
@@ -61,6 +62,47 @@ export function handleAlreadyDrawn(
   point: number[],
 ): boolean {
   return handles.some((handle) => handle && near(handle, point));
+}
+
+/** A liquidus handle on an invariant is that junction, not a second point. */
+export function handleOnInvariant(
+  invariants: Array<{ pixel?: number[] | null }> | undefined,
+  point: number[],
+): boolean {
+  return (invariants || []).some((inv) => inv.pixel && inv.pixel.length >= 2 && near(inv.pixel, point));
+}
+
+/** Other points that can share a coordinate with a moved review point. */
+export function reviewPointLandmarks(
+  view: SessionView | undefined,
+  except: Hit,
+): Array<{ id: string; pixel: number[] }> {
+  const landmarks: Array<{ id: string; pixel: number[] }> = [];
+  for (const inv of viewInvariants(view || ({} as SessionView))) {
+    if (except.kind === 'invariant' && except.id === inv.id) continue;
+    if (inv.pixel && inv.pixel.length >= 2) landmarks.push({ id: inv.id, pixel: inv.pixel });
+  }
+  for (const branch of view?.liquidus || []) {
+    const handles = branch.handles || [];
+    handles.forEach((pixel, pointIndex) => {
+      if (!pixel || pixel.length < 2) return;
+      if (except.kind === 'liquidus' && except.index === branch.index && except.pointIndex === pointIndex) {
+        return;
+      }
+      landmarks.push({ id: `L${branch.index}.${pointIndex}`, pixel });
+    });
+  }
+  return landmarks;
+}
+
+/** Id of a different point at this drop, or null when the drop stays on its own place. */
+export function mergeTargetLabel(
+  landmarks: Array<{ id: string; pixel: number[] }>,
+  drop: [number, number],
+  origin: [number, number] | null,
+): string | null {
+  const hit = landmarks.find((item) => near(item.pixel, drop) && (!origin || !near(item.pixel, origin)));
+  return hit ? hit.id : null;
 }
 
 function isBoiling(phase: string | null | undefined): boolean {

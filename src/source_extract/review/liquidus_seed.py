@@ -7,6 +7,7 @@ from typing import Any, Literal
 from source_extract.diagrams.tracing.curve_constructor import construct_manual_curve
 from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft
 from source_extract.review.liquidus_curve_refresh import fits_after_delete, refresh_liquidus_fits
+from source_extract.review.liquidus_junction_coalesce import invariant_data_point
 from source_extract.review.contour_meta import _reindex_provenance
 from source_extract.review.session_persist import _push_undo, save_session
 
@@ -86,6 +87,8 @@ def delete_liquidus_points(
     points = list(curves[contour_index].get("points") or [])
     drop = sorted({int(i) for i in point_indices if 0 <= int(i) < len(points)}, reverse=True)
     if len(points) - len(drop) < 2:
+        if _keep_junction_end(session, curves[contour_index], drop):
+            return
         del curves[contour_index]
         provenance = session.setdefault("provenance", {})
         provenance["liquidus"] = _reindex_provenance(
@@ -104,6 +107,41 @@ def delete_liquidus_points(
         curves[contour_index]["fits"] = kept
         curves[contour_index]["construction"] = "stroke"
     session.setdefault("provenance", {}).setdefault("liquidus", {})[str(contour_index)] = "user"
+
+
+def _keep_junction_end(session: dict[str, Any], branch: dict[str, Any], drop: list[int]) -> bool:
+    """Keep a two-point section when the deleted end is the named junction."""
+    points = list(branch.get("points") or [])
+    if len(points) != 2 or len(drop) != 1:
+        return False
+    axes = axes_from_digitization(session.get("draft") or {})
+    if axes is None:
+        return False
+    index = drop[0]
+    junction_id = branch.get("to") if index == len(points) - 1 else branch.get("from")
+    invariant = next(
+        (inv for inv in session["draft"].get("invariantPoints") or [] if inv.get("id") == junction_id),
+        None,
+    )
+    if invariant is None:
+        return False
+    point = invariant_data_point(invariant, axes)
+    if point is None:
+        return False
+    old_points = [tuple(item[:2]) for item in points if isinstance(item, (list, tuple)) and len(item) >= 2]
+    old_fits = list(branch.get("fits") or [])
+    points[index] = list(point)
+    branch["points"] = points
+    kept = fits_after_delete(session, old_points, old_fits, points)
+    if kept is None:
+        refresh_liquidus_fits(session, branch)
+    else:
+        branch["fits"] = kept
+        branch["construction"] = "stroke"
+    session.setdefault("provenance", {}).setdefault("liquidus", {})[
+        str(session["draft"]["liquidus"].index(branch))
+    ] = "user"
+    return True
 
 
 def delete_liquidus(session: dict[str, Any], *, contour_index: int) -> dict[str, Any]:

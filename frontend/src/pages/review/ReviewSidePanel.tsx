@@ -3,6 +3,7 @@ import {
   AccordionDetails,
   AccordionSummary,
   Button,
+  Box,
   Divider,
   MenuItem,
   Stack,
@@ -14,6 +15,8 @@ import type { ViewOpacity } from './canvas/curveStyles';
 import { CurveEditPanel } from './CurveEditPanel';
 import { InvariantEditPanel } from './InvariantEditPanel';
 import { ReviewLists } from './ReviewLists';
+import { formatPlotTemperature } from './format-plot-temperature';
+import { selectedPointReading } from './selected-point-reading';
 import type { ReviewSession, SelectedCurve } from './types';
 import { ViewOptions } from './ViewOptions';
 
@@ -101,11 +104,26 @@ export function ReviewSidePanel({
           <Typography variant="caption" color="text.secondary">
             Selected id
           </Typography>
-          {selectedPointIds.map((id) => (
-            <Typography key={id} variant="body2" sx={{ userSelect: 'text', fontFamily: 'monospace' }}>
-              {id}
-            </Typography>
-          ))}
+          {selectedPointIds.map((id) => {
+            const reading = selectedPointReading(id, session.view);
+            return (
+              <Stack key={id} spacing={0}>
+                <Typography variant="body2" sx={{ userSelect: 'text', fontFamily: 'monospace' }}>
+                  {reading.id}
+                  {reading.temperature_C != null && Number.isFinite(reading.temperature_C) ? (
+                    <Box component="span" sx={{ color: 'text.secondary', ml: 0.5 }}>
+                      {formatPlotTemperature(reading.temperature_C)}°C
+                    </Box>
+                  ) : null}
+                </Typography>
+                {reading.composition ? (
+                  <Typography variant="caption" color="text.secondary" sx={{ userSelect: 'text' }}>
+                    {reading.composition}
+                  </Typography>
+                ) : null}
+              </Stack>
+            );
+          })}
         </Stack>
       )}
       {(selectedInvariantId || selectedCurve) && (

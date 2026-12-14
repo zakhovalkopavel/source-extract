@@ -5,6 +5,31 @@ from __future__ import annotations
 from source_extract.review.liquidus_junction_coalesce import coalesce_liquidus_junctions
 
 
+def test_named_junction_ends_sit_on_the_invariant() -> None:
+    session = _session()
+    session["draft"]["invariantPoints"] = [
+        {
+            "id": "mgcl2-eutectic",
+            "temperature_C": -3.0,
+            "liquid_wt": {"H2O": 69.0, "MgCl2": 31.0},
+            "sources": [{"pixel": [410.0, 456.0]}],
+        }
+    ]
+    session["draft"]["liquidus"][0]["to"] = "mgcl2-eutectic"
+    session["draft"]["liquidus"][1]["from"] = "mgcl2-eutectic"
+    changed = coalesce_liquidus_junctions(session)
+    assert changed
+    left = session["draft"]["liquidus"][0]["points"][-1]
+    right = session["draft"]["liquidus"][1]["points"][0]
+    assert left == right
+    from source_extract.review.binary_axes import axes_from_digitization
+
+    axes = axes_from_digitization(session["draft"])
+    assert axes is not None
+    expected = axes.to_data(410.0, 456.0)
+    assert left == [round(expected[0], 1), round(expected[1], 1)]
+
+
 def test_near_section_ends_become_one_point() -> None:
     session = _session()
     changed = coalesce_liquidus_junctions(session)

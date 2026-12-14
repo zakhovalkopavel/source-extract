@@ -59,11 +59,39 @@ def test_move_binary_invariant_uses_axes(monkeypatch) -> None:
     assert inv["sources"][0]["pixel"] == [560.0, 230.0]
     assert inv["liquid_wt"]["MgCl2"] == 46.0
     assert inv["liquid_wt"]["H2O"] == 54.0
-    assert inv["temperature_C"] == 110.0
+    assert inv["temperature_C"] == 110
     from source_extract.review.session_view import _build_view
 
     view = _build_view(moved)
     assert view["invariants"][0]["pixel"] == [560.0, 230.0]
+
+
+def test_moved_invariant_temperature_keeps_one_decimal(monkeypatch) -> None:
+    session = _binary_session()
+    monkeypatch.setattr("source_extract.review.invariant_edits.save_session", lambda _session: None)
+    moved = move_invariant(session, point_id="mgcl2-6-4", image_pixel=[560.0, 231.25])
+    inv = moved["draft"]["invariantPoints"][0]
+    assert inv["temperature_C"] == 109.4
+
+
+def test_move_liquidus_anchor_onto_invariant_shares_place(monkeypatch) -> None:
+    session = _binary_session()
+    monkeypatch.setattr("source_extract.review.contour_points.save_session", lambda _session: None)
+    moved = move_point(
+        session,
+        contour_kind="liquidus",
+        contour_index=0,
+        point_index=1,
+        image_pixel=[562.0, 218.0],
+    )
+    from source_extract.review.session_view import _build_view
+
+    view = _build_view(moved)
+    handle = view["liquidus"][0]["handles"][1]
+    marker = view["invariants"][0]["pixel"]
+    gap = ((handle[0] - marker[0]) ** 2 + (handle[1] - marker[1]) ** 2) ** 0.5
+    assert gap <= 4.0
+    assert moved["draft"]["invariantPoints"][0]["sources"][0]["pixel"] == [562.0, 218.0]
 
 
 def test_move_binary_liquidus_anchor_uses_axes(monkeypatch) -> None:
@@ -108,6 +136,7 @@ def test_move_keeps_curved_liquidus_span(monkeypatch) -> None:
     fit = moved["draft"]["liquidus"][0]["fits"][0]
     assert fit["degree"] > 1
     assert _span_bow(moved, 0) > 6.0
+    assert _printed_gap(moved, 0) <= 5.0
     untouched = session["draft"]["liquidus"][0]["fits"][1]
     assert moved["draft"]["liquidus"][0]["fits"][1] == untouched
 
@@ -140,6 +169,16 @@ def _curved_session() -> dict:
     ]
     session["draft"]["liquidus"][0]["construction"] = "stroke"
     session["draft"]["invariantPoints"] = []
+    from pathlib import Path
+
+    from PIL import Image, ImageDraw
+
+    image_path = Path("/app/reports/liquidus-move-stroke.png")
+    image_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas = Image.new("L", (700, 500), 255)
+    ImageDraw.Draw(canvas).line(pixels, fill=0, width=3)
+    canvas.save(image_path)
+    session["image"]["path"] = str(image_path)
     return session
 
 
@@ -155,5 +194,22 @@ def _span_bow(session: dict, span: int) -> float:
     worst = 0.0
     for pixel in pixels:
         gap = abs((end[0] - start[0]) * (start[1] - pixel[1]) - (start[0] - pixel[0]) * (end[1] - start[1])) / chord
+        worst = max(worst, gap)
+    return worst
+
+
+def _printed_gap(session: dict, span: int) -> float:
+    from source_extract.diagrams.tracing.curve_segment_fitter import evaluate_fit
+    from source_extract.review.binary_axes import axes_from_digitization
+    from source_extract.review.liquidus_stroke_trace import trace_printed_span
+
+    axes = axes_from_digitization(session["draft"])
+    points = session["draft"]["liquidus"][0]["points"]
+    start = axes.to_pixel(float(points[span][0]), float(points[span][1]))
+    end = axes.to_pixel(float(points[span + 1][0]), float(points[span + 1][1]))
+    stroke = trace_printed_span(session, start, end)
+    worst = 0.0
+    for pixel in evaluate_fit(session["draft"]["liquidus"][0]["fits"][span], axes):
+        gap = min(((pixel[0] - sample[0]) ** 2 + (pixel[1] - sample[1]) ** 2) ** 0.5 for sample in stroke)
         worst = max(worst, gap)
     return worst

@@ -39,6 +39,7 @@ export type Point2 = [number, number];
 
 export type SessionView = {
   components?: string[];
+  xComponent?: string;
   cornersImage?: number[][];
   boundaries?: Array<{
     index: number;
@@ -90,6 +91,8 @@ export type SessionView = {
     phase?: string | null;
     pixels?: number[][];
     handles?: number[][];
+    /** Stored anchors as ``[x wt%, °C]``. */
+    points?: number[][];
   }>;
   /** Primary-phase field regions (polygons in image pixels). */
   fields?: Array<{

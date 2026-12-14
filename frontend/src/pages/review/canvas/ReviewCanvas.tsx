@@ -18,8 +18,11 @@ import { drawSessionView } from './drawView';
 import { fitImageView } from './fitImageView';
 import {
   connectedFreezingIndexes,
+  mergeTargetLabel,
   nearestFreezingSection,
+  reviewPointLandmarks,
 } from './freezing-curve';
+import { selectedPointPixel } from './selected-point-id';
 import { hitTestView } from './hitTest';
 import { selectedPointId } from './selected-point-id';
 import {
@@ -1259,8 +1262,13 @@ export function ReviewCanvas({
     }
     if (!moved) return;
     try {
+      const merged = mergeTargetLabel(
+        reviewPointLandmarks(session.view, hit),
+        last,
+        selectedPointPixel(hit, session.view),
+      );
       await persistMove(hit, last);
-      onStatus(`Moved ${hitLabel(hit)}`);
+      onStatus(merged ? `Moved ${hitLabel(hit)} and merged with ${merged}` : `Moved ${hitLabel(hit)}`);
     } catch (e) {
       onStatus(String(e));
     }

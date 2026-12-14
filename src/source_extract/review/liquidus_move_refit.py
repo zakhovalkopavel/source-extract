@@ -1,20 +1,26 @@
-"""Keep a moved liquidus span on its previous fitted shape."""
+"""Refit a changed liquidus span on the printed stroke."""
 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import Any
 
+import numpy as np
+from PIL import Image
+
 from source_extract.diagrams.constants.curve_fit import CURVE_FIT
+from source_extract.diagrams.detection.ink_mask import ink_mask
 from source_extract.diagrams.tracing.curve_segment_fitter import evaluate_fit, fit_curve_segment
 from source_extract.review.binary_axes import axes_from_digitization
 from source_extract.review.liquidus_curve_refresh import refresh_liquidus_fits
+from source_extract.review.liquidus_stroke_trace import trace_printed_span
 
 _ANCHOR_EPS = 0.05
 
 
 def refit_moved_liquidus(session: dict[str, Any], branch: dict[str, Any]) -> None:
-    """Refit only the spans whose anchors moved, keeping the previous stroke shape."""
+    """Refit each span whose anchors moved, using the printed stroke between the new ends."""
     points = [
         (float(point[0]), float(point[1]))
         for point in branch.get("points") or []
@@ -36,18 +42,103 @@ def refit_moved_liquidus(session: dict[str, Any], branch: dict[str, Any]) -> Non
         if old_start is None or old_end is None or (_same(start, old_start) and _same(end, old_end)):
             updated.append(fit)
             continue
-        stroke = evaluate_fit(fit, axes)
-        deformed = _deform(stroke, axes, old_start, old_end, start, end)
-        updated.append(
-            fit_curve_segment(
-                deformed,
-                start,
-                end,
-                axes,
-                max_degree=int(CURVE_FIT["maxAutoDegree"]),
-            )
-        )
+        printed = _printed_fit(session, axes, start, end)
+        if printed is None:
+            refresh_liquidus_fits(session, branch)
+            return
+        updated.append(printed)
     branch["fits"] = updated
+    branch["construction"] = "stroke"
+
+
+def refit_offstroke_liquidus(session: dict[str, Any]) -> bool:
+    """Refit spans whose stored curve has left the printed stroke."""
+    draft = session.get("draft") or {}
+    axes = axes_from_digitization(draft)
+    mask, origin = _scan(session)
+    if axes is None or mask is None:
+        return False
+    changed = False
+    limit = float(CURVE_FIT["tolerancePx"])
+    for branch in draft.get("liquidus") or []:
+        points = [
+            (float(point[0]), float(point[1]))
+            for point in branch.get("points") or []
+            if isinstance(point, (list, tuple)) and len(point) >= 2
+        ]
+        fits = list(branch.get("fits") or [])
+        if len(points) < 2 or len(fits) != len(points) - 1:
+            continue
+        updated: list[dict[str, Any]] = []
+        branch_changed = False
+        for index, fit in enumerate(fits):
+            stored_gap = _fit_gap(fit, axes, mask, origin)
+            if stored_gap <= limit:
+                updated.append(fit)
+                continue
+            printed = _printed_fit(session, axes, points[index], points[index + 1])
+            if printed is None or _fit_gap(printed, axes, mask, origin) >= stored_gap:
+                updated.append(fit)
+                continue
+            updated.append(printed)
+            branch_changed = True
+        if branch_changed:
+            branch["fits"] = updated
+            branch["construction"] = "stroke"
+            changed = True
+    return changed
+
+
+def _printed_fit(session, axes, start, end) -> dict[str, Any] | None:
+    stroke = trace_printed_span(session, axes.to_pixel(*start), axes.to_pixel(*end))
+    if len(stroke) < 2:
+        return None
+    return fit_curve_segment(
+        stroke,
+        start,
+        end,
+        axes,
+        max_degree=int(CURVE_FIT["maxAutoDegree"]),
+    )
+
+
+def _fit_gap(fit, axes, mask, origin) -> float:
+    samples = evaluate_fit(fit, axes)
+    if not samples:
+        return 0.0
+    worst = 0.0
+    for px, py in samples:
+        gap = _ink_gap(mask, px - origin[0], py - origin[1])
+        if gap > worst:
+            worst = gap
+    return worst
+
+
+def _ink_gap(mask: np.ndarray, x: float, y: float) -> float:
+    ix = int(round(x))
+    iy = int(round(y))
+    if 0 <= iy < mask.shape[0] and 0 <= ix < mask.shape[1] and mask[iy, ix]:
+        return 0.0
+    radius = int(math.ceil(float(CURVE_FIT["tolerancePx"]))) + 8
+    x0 = max(0, ix - radius)
+    y0 = max(0, iy - radius)
+    x1 = min(mask.shape[1], ix + radius + 1)
+    y1 = min(mask.shape[0], iy + radius + 1)
+    rows, cols = np.where(mask[y0:y1, x0:x1])
+    if len(cols) == 0:
+        return float(radius + 1)
+    return float(np.hypot(cols + x0 - x, rows + y0 - y).min())
+
+
+def _scan(session: dict[str, Any]) -> tuple[np.ndarray | None, tuple[float, float]]:
+    image = session.get("image") or {}
+    path = image.get("path")
+    origin_raw = image.get("pageOrigin") or [0.0, 0.0]
+    origin = (float(origin_raw[0]), float(origin_raw[1]))
+    if not path or not Path(path).is_file():
+        return None, origin
+    grey = np.asarray(Image.open(path).convert("L"))
+    return ink_mask(grey), origin
 
 
 def _anchor(raw: Any) -> tuple[float, float] | None:
@@ -58,30 +149,3 @@ def _anchor(raw: Any) -> tuple[float, float] | None:
 
 def _same(left: tuple[float, float], right: tuple[float, float]) -> bool:
     return abs(left[0] - right[0]) <= _ANCHOR_EPS and abs(left[1] - right[1]) <= _ANCHOR_EPS
-
-
-def _deform(stroke, axes, old_start, old_end, new_start, new_end):
-    if len(stroke) < 2:
-        return [axes.to_pixel(*new_start), axes.to_pixel(*new_end)]
-    old_a = axes.to_pixel(*old_start)
-    old_b = axes.to_pixel(*old_end)
-    new_a = axes.to_pixel(*new_start)
-    new_b = axes.to_pixel(*new_end)
-    shift_a = (new_a[0] - old_a[0], new_a[1] - old_a[1])
-    shift_b = (new_b[0] - old_b[0], new_b[1] - old_b[1])
-    lengths = [0.0]
-    for previous, current in zip(stroke, stroke[1:]):
-        lengths.append(lengths[-1] + math.hypot(current[0] - previous[0], current[1] - previous[1]))
-    total = lengths[-1] or 1.0
-    moved = []
-    for pixel, distance in zip(stroke, lengths):
-        fraction = distance / total
-        moved.append(
-            (
-                pixel[0] + (1.0 - fraction) * shift_a[0] + fraction * shift_b[0],
-                pixel[1] + (1.0 - fraction) * shift_a[1] + fraction * shift_b[1],
-            )
-        )
-    moved[0] = new_a
-    moved[-1] = new_b
-    return moved

@@ -19,6 +19,34 @@ from source_extract.review.session_common import _as_wt_list
 from source_extract.review.nodes_attach import _page_to_image_pixel, _stored_to_image_pixel
 
 
+def _binary_geometry_present(draft: dict[str, Any]) -> bool:
+    """True when a binary draft already has points that need axis mapping."""
+    if draft.get("invariantPoints"):
+        return True
+    if any(branch.get("points") for branch in draft.get("liquidus") or []):
+        return True
+    dome = draft.get("liquidImmiscibility") or {}
+    return bool(dome.get("boundary"))
+
+
+def _empty_binary_view(draft: dict[str, Any], components: list[str]) -> dict[str, Any]:
+    """Scan-only view for a crop draft that has no axes yet."""
+    x_component = components[1] if len(components) == 2 else (components[0] if components else "")
+    return {
+        "diagramKind": "binary",
+        "components": components,
+        "xComponent": x_component,
+        "cornersImage": [],
+        "points": [],
+        "invariants": [],
+        "nodes": [],
+        "boundaries": [],
+        "isotherms": [],
+        "liquidus": [],
+        "immiscibility": None,
+    }
+
+
 def _build_binary_view(session: dict[str, Any]) -> dict[str, Any]:
     """Pixel-space view for binary T–x drafts (liquidus + invariants)."""
     draft = session["draft"]
@@ -26,6 +54,8 @@ def _build_binary_view(session: dict[str, Any]) -> dict[str, Any]:
     origin = tuple(session["image"]["pageOrigin"])  # type: ignore[arg-type]
     axes = axes_from_digitization(draft)
     if axes is None:
+        if not _binary_geometry_present(draft):
+            return _empty_binary_view(draft, components)
         raise ValueError(
             f"{session.get('systemId')}: binary draft has no digitization.axes "
             "(and calibration text could not be parsed) — run Analyze / pd-extract"

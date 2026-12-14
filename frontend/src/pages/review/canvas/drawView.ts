@@ -22,8 +22,11 @@ import { smoothImagePolyline } from '../../../shared/geometry/smooth-polyline';
 import {
   freezingCurveSelected,
   handleAlreadyDrawn,
+  handleOnInvariant,
 } from './freezing-curve';
 import { isMultiSelected, type MarqueeBox } from './multiSelect';
+import { formatPlotTemperature } from '../format-plot-temperature';
+import { selectedPointReading } from '../selected-point-reading';
 import { selectedPointId, selectedPointPixel } from './selected-point-id';
 import { viewInvariants } from './viewInvariants';
 
@@ -81,7 +84,7 @@ function drawMarkerLabel(
   ctx.fillText(name, textX, nameY);
   if (temp != null && Number.isFinite(Number(temp))) {
     ctx.font = `${10 / scale}px sans-serif`;
-    ctx.fillText(`${Number(temp)}°C`, textX, nameY + 12 / scale);
+    ctx.fillText(`${formatPlotTemperature(Number(temp))}°C`, textX, nameY + 12 / scale);
   }
 }
 
@@ -294,6 +297,7 @@ export function drawSessionView(
       handles.forEach((pt, j) => {
         if (!pt) return;
         if (handleAlreadyDrawn(drawnLiquidusHandles, pt)) return;
+        if (handleOnInvariant(viewInvariants(view), pt)) return;
         drawnLiquidusHandles.push(pt);
         const pointHit: Hit = { kind: 'liquidus', index: br.index, pointIndex: j };
         const pointSel =
@@ -402,7 +406,7 @@ export function drawSessionView(
       ctx.globalAlpha = pointA;
       ctx.fillStyle = isothermMissingTemp(iso) ? '#e10600' : stroke;
       ctx.font = `${10 / scale}px sans-serif`;
-      ctx.fillText(String(iso.temperature_C), mid[0] + 4 / scale, mid[1] - 4 / scale);
+      ctx.fillText(formatPlotTemperature(Number(iso.temperature_C)), mid[0] + 4 / scale, mid[1] - 4 / scale);
     }
   }
 
@@ -469,10 +473,15 @@ export function drawSessionView(
     const pixel = selectedPointPixel(hit, view);
     if (!pixel) continue;
     const id = selectedPointId(hit, view);
+    const reading = selectedPointReading(id, view);
+    const label =
+      reading.temperature_C != null && Number.isFinite(reading.temperature_C)
+        ? `${formatPlotTemperature(reading.temperature_C)}°C`
+        : id;
     ctx.globalAlpha = 1;
     ctx.fillStyle = PICK_STROKE;
     ctx.font = `600 ${12 / scale}px sans-serif`;
-    ctx.fillText(id, pixel[0] + 8 / scale, pixel[1] + 16 / scale);
+    ctx.fillText(label, pixel[0] + 8 / scale, pixel[1] + 16 / scale);
   }
 
   if (marquee) {

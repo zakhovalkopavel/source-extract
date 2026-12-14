@@ -22,6 +22,7 @@ from source_extract.review.session_image_refresh import _attach_reference_overla
 from source_extract.review.session_image_synth import (
     _clean_scan_crop,
     _read_image_meta,
+    _source_is_diagram_crop,
     _triangle_page_bbox,
 )
 from source_extract.review.session_view import _build_view
@@ -55,7 +56,9 @@ def _readonly_image_meta(
     if png is not None:
         meta = _read_image_meta(png)
         origin = list(meta.get("pageOrigin") or [0, 0])
-        if axes_origin is not None and origin == [0, 0]:
+        if axes_origin is not None and origin == [0, 0] and not _source_is_diagram_crop(
+            draft, meta
+        ):
             meta["pageOrigin"] = list(axes_origin)
             origin = list(meta["pageOrigin"])
         # Prefer a clean atlas crop (no baked curves) as the canvas background.
@@ -175,6 +178,9 @@ def build_readonly_session(
         from source_extract.review.liquidus_junction_coalesce import coalesce_liquidus_junctions
 
         coalesce_liquidus_junctions(session)
+        from source_extract.review.liquidus_move_refit import refit_offstroke_liquidus
+
+        refit_offstroke_liquidus(session)
     session["view"] = _build_view(session)
     return session
 

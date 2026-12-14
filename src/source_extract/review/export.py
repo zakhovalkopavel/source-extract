@@ -11,6 +11,7 @@ from typing import Any
 
 from source_extract.review import review_paths as RP
 from source_extract.review.overlay_draw import render_confirmed_overlay
+from source_extract.review.round_plot_temperature import round_plot_temperature
 
 
 AUX_KEYS = {"notes", "new", "inferred"}  # keep inferred optionally? strip session-only
@@ -71,6 +72,23 @@ def validate_session_for_confirm(session: dict[str, Any]) -> None:
         raise ValueError(
             f"Cannot confirm: {len(bare)} liquidus branch(es) have no curve fits ({shown}{more})."
         )
+
+
+def _round_binary_point(inv: dict[str, Any]) -> dict[str, Any]:
+    out = dict(inv)
+    if out.get("temperature_C") is not None:
+        out["temperature_C"] = round_plot_temperature(out["temperature_C"])
+    return out
+
+
+def _round_liquidus_points(points: list[Any]) -> list[Any]:
+    rounded = []
+    for point in points:
+        if isinstance(point, (list, tuple)) and len(point) >= 2:
+            rounded.append([point[0], round_plot_temperature(point[1])])
+        else:
+            rounded.append(point)
+    return rounded
 
 
 def _clean_point(inv: dict[str, Any]) -> dict[str, Any]:
@@ -146,7 +164,7 @@ def _clean_liquidus_branch(branch: dict[str, Any]) -> dict[str, Any]:
         "from": branch.get("from"),
         "to": branch.get("to"),
         "status": branch.get("status", "extracted"),
-        "points": branch.get("points") or [],
+        "points": _round_liquidus_points(branch.get("points") or []),
         "fits": branch.get("fits") or [],
     }
     if branch.get("construction"):
@@ -173,7 +191,7 @@ def build_confirmed_system(session: dict[str, Any]) -> dict[str, Any]:
         "digitization": digitization,
         "phases": draft.get("phases"),
         "invariantPoints": (
-            [dict(point) for point in draft.get("invariantPoints", [])]
+            [_round_binary_point(point) for point in draft.get("invariantPoints", [])]
             if binary
             else [_clean_point(p) for p in draft.get("invariantPoints", [])]
         ),

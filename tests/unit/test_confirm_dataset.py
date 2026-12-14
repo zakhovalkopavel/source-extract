@@ -21,6 +21,15 @@ def test_confirmed_binary_keeps_liquidus_fits() -> None:
     assert confirmed["invariantPoints"][0]["notes"] == "Ice + hydrate."
 
 
+def test_confirmed_plot_temperature_keeps_one_decimal() -> None:
+    session = _binary_session()
+    session["draft"]["invariantPoints"][0]["temperature_C"] = 8.142776039304607
+    session["draft"]["liquidus"][0]["points"][1] = [21.0, -17.686800542842096]
+    confirmed = build_confirmed_system(session)
+    assert confirmed["invariantPoints"][0]["temperature_C"] == 8.1
+    assert confirmed["liquidus"][0]["points"][1] == [21.0, -17.7]
+
+
 def test_confirm_writes_dataset_with_fits(tmp_path: Path, monkeypatch) -> None:
     dataset = tmp_path / "dataset"
     work = tmp_path / "work"

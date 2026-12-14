@@ -8,6 +8,7 @@ from source_extract.review.binary_axes import axes_from_digitization
 from source_extract.review.contour_point_helpers import POINT_COALESCE_RADIUS_PX
 from source_extract.review.liquidus_move_refit import refit_moved_liquidus
 from source_extract.review.nodes_attach import _page_to_image_pixel
+from source_extract.review.round_plot_temperature import round_plot_temperature
 
 
 def binary_landmarks(session: dict[str, Any]) -> list[dict[str, Any]]:
@@ -185,7 +186,7 @@ def _write_invariant(session, point_id, page, wt, temp, axes) -> None:
     }
     for name in session["draft"].get("components") or []:
         inv["liquid_wt"].setdefault(name, 0.0)
-    inv["temperature_C"] = float(temp)
+    inv["temperature_C"] = round_plot_temperature(temp)
     inv["status"] = "user"
     sources = inv.setdefault("sources", [{}])
     if not sources:

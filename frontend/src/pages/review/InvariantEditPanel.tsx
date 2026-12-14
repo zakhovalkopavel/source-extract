@@ -9,6 +9,7 @@ import {
 import { useEffect, useState } from 'react';
 import { mutateReviewSession } from '../../shared/review/mutate-review-session';
 import { viewInvariants } from './canvas/viewInvariants';
+import { formatPlotTemperature } from './format-plot-temperature';
 import type { ReviewSession } from './types';
 
 type Props = {
@@ -64,7 +65,7 @@ export function InvariantEditPanel({
     setId(isProvisionalId(inv.id) ? '' : inv.id || '');
     setTemp(
       inv.temperature_C != null && Number.isFinite(Number(inv.temperature_C))
-        ? String(inv.temperature_C)
+        ? formatPlotTemperature(Number(inv.temperature_C))
         : '',
     );
     setPhases((inv.phases || []).join(', '));
