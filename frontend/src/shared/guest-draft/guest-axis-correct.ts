@@ -29,11 +29,29 @@ export function correctGuestAxis(
       return [point[0], temperatureAt(axes, y)];
     });
   }
+  if (Math.abs(temperature) <= 0.05) {
+    moveL0ToZero(session, view);
+  }
   for (const inv of view.invariants || view.points || []) {
     const y = inv.pixel?.[1];
     if (y == null) continue;
     inv.temperature_C = temperatureAt(axes, y + originY);
   }
+}
+
+/** Place L0.0 at 100% H2O and 0 °C when the zero tick moves. */
+function moveL0ToZero(
+  session: ReviewSession,
+  view: NonNullable<ReviewSession['view']>,
+): void {
+  const branch = view.liquidus?.[0];
+  if (!branch?.points?.length || branch.points[0].length < 2) return;
+  const components = view.components || session.components || [];
+  const xName = String(view.xComponent || '');
+  const names = components.length ? components : [xName];
+  if (!names.includes('H2O')) return;
+  const waterWt = xName === 'H2O' ? 100 : 0;
+  branch.points[0] = [waterWt, 0];
 }
 
 function replaceTick(

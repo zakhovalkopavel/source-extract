@@ -150,7 +150,7 @@ export function ReviewSidePanel({
             Correct tick
           </Button>
           <Typography variant="caption" color="text.secondary">
-            Click the printed tick. 0 °C moves the zero and remaps every point.
+            Click the printed tick. 0 °C moves the zero and sets L0.0 to 100% H2O at 0 °C.
           </Typography>
         </Stack>
       )}

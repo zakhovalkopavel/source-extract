@@ -9,29 +9,38 @@ import numpy as np
 from source_extract.diagrams.models.frame import Frame
 
 _EDGE_WINDOW = 50
+_OVERLAP_MERGE = 0.35
 
 
 def detect_frame(mask: np.ndarray, search_box: tuple[int, int, int, int]) -> Frame:
     """Frame lines inside ``search_box`` (x0, y0, x1, y1).
 
-    The frame is the connected ink component with the largest bounding box
-    spanning at least 70 % of the box in both directions. Each edge is refined by
-    a robust line fit through the outermost ink run of the component.
+    The frame is built from the largest connected ink component that spans at
+    least 70 % of the box in one direction and 50 % in both, joined with any
+    overlapping pieces of the same plate (gaps in a printed frame line can
+    split one diagram into two components). Each edge is refined by a robust
+    line fit through the outermost ink run of the united component.
     """
     x0, y0, x1, y1 = search_box
     sub = mask[y0:y1, x0:x1].astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(sub, connectivity=8)
     width, height = x1 - x0, y1 - y0
-    best, best_area = None, 0
+    candidates: list[int] = []
     for index in range(1, count):
         bx, by, bw, bh, _ = stats[index]
         if bw >= 0.7 * width or bh >= 0.7 * height:
-            if bw >= 0.5 * width and bh >= 0.5 * height and bw * bh > best_area:
-                best, best_area = index, bw * bh
-    if best is None:
+            if bw >= 0.5 * width and bh >= 0.5 * height:
+                candidates.append(int(index))
+    if not candidates:
         raise ValueError(f"no frame found in search box {search_box}")
-    component = labels == best
-    bx, by, bw, bh, _ = stats[best]
+    chosen = _merged_components(candidates, stats)
+    component = np.zeros(labels.shape, dtype=bool)
+    for index in chosen:
+        component |= labels == index
+    ys, xs = np.where(component)
+    bx, by = int(xs.min()), int(ys.min())
+    bw = int(xs.max() - bx + 1)
+    bh = int(ys.max() - by + 1)
 
     bottom, w_bottom = _fit_horizontal(component, bx, bx + bw, by + bh - _EDGE_WINDOW, by + bh, lowest=True)
     top, w_top = _fit_horizontal(component, bx, bx + bw, by, by + _EDGE_WINDOW, lowest=False)
@@ -53,6 +62,41 @@ def detect_frame(mask: np.ndarray, search_box: tuple[int, int, int, int]) -> Fra
         right=shift_v(right),
         line_width=float(np.median([w_bottom, w_top, w_left, w_right])),
     )
+
+
+def _merged_components(candidates: list[int], stats: np.ndarray) -> list[int]:
+    """Unite overlapping large ink pieces that belong to one printed frame."""
+    remaining = sorted(
+        candidates,
+        key=lambda index: int(stats[index, 2]) * int(stats[index, 3]),
+        reverse=True,
+    )
+    chosen = [remaining.pop(0)]
+    changed = True
+    while changed:
+        changed = False
+        kept: list[int] = []
+        for index in remaining:
+            if any(_overlap_fraction(stats, index, other) >= _OVERLAP_MERGE for other in chosen):
+                chosen.append(index)
+                changed = True
+            else:
+                kept.append(index)
+        remaining = kept
+    return chosen
+
+
+def _overlap_fraction(stats: np.ndarray, left: int, right: int) -> float:
+    lx, ly, lw, lh = (int(value) for value in stats[left, :4])
+    rx, ry, rw, rh = (int(value) for value in stats[right, :4])
+    x0 = max(lx, rx)
+    y0 = max(ly, ry)
+    x1 = min(lx + lw, rx + rw)
+    y1 = min(ly + lh, ry + rh)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    intersection = (x1 - x0) * (y1 - y0)
+    return intersection / min(lw * lh, rw * rh)
 
 
 def _runs(column: np.ndarray) -> list[tuple[int, int]]:

@@ -20,7 +20,10 @@ def correct_y_tick(
     image_pixel: Sequence[float],
     temperature: float,
 ) -> dict[str, Any]:
-    """Place ``temperature`` on the clicked page row and remap every stored point."""
+    """Place ``temperature`` on the clicked page row and remap every stored point.
+
+    Setting 0 °C also moves L0.0 onto that zero row (water ice end).
+    """
     draft = session.get("draft") or {}
     axes = axes_from_digitization(draft)
     if axes is None:
@@ -37,10 +40,44 @@ def correct_y_tick(
     _restore_points(draft, pixels, new_axes)
     for branch in draft.get("liquidus") or []:
         refresh_liquidus_fits(session, branch)
+    # Pin after refit, then refit the first span from pure water at 0 °C.
+    if abs(float(temperature)) <= _SAME_TICK:
+        _move_l0_to_zero(draft, new_axes)
+        first = (draft.get("liquidus") or [None])[0]
+        if isinstance(first, dict):
+            refresh_liquidus_fits(session, first)
+            _move_l0_to_zero(draft, new_axes)
     _write_config(session, values, tick_pixels)
     session["_lastMoveNote"] = f"Temperature axis: {round_plot_temperature(temperature)} °C at the clicked tick"
     save_session(session)
     return session
+
+
+def _move_l0_to_zero(draft: dict[str, Any], axes) -> None:
+    """Place L0.0 at 100% H2O and 0 °C (ice end on the water axis)."""
+    water_wt = _water_wt(draft, axes)
+    if water_wt is None:
+        return
+    liquidus = draft.get("liquidus") or []
+    if not liquidus:
+        return
+    points = liquidus[0].get("points")
+    if not isinstance(points, list) or not points:
+        return
+    first = points[0]
+    if not isinstance(first, (list, tuple)) or len(first) < 2:
+        return
+    points[0] = [round(float(water_wt), 1), 0.0]
+
+
+def _water_wt(draft: dict[str, Any], axes) -> float | None:
+    components = [str(name) for name in (draft.get("components") or [])]
+    names = components or [str(axes.x_component), str(getattr(axes, "other_component", ""))]
+    if "H2O" not in names:
+        return None
+    if str(axes.x_component) == "H2O":
+        return 100.0
+    return 0.0
 
 
 def _snapshot_pixels(draft: dict[str, Any], axes) -> dict[str, Any]:
@@ -132,6 +169,7 @@ def _write_config(session: dict[str, Any], values: list[float], pixels: list[flo
     if not system_id:
         return
     adapter_id = session.get("adapterId")
+    draft = session.get("draft") or {}
     try:
         with RP.using_adapter(str(adapter_id) if adapter_id else None):
             path = RP.dataset_dir() / "configs" / f"{system_id}.config.json"
@@ -144,6 +182,11 @@ def _write_config(session: dict[str, Any], values: list[float], pixels: list[flo
             y_axis["tickPixels"] = pixels
             axes["y"] = y_axis
             data["axes"] = axes
+            ice = ((draft.get("liquidus") or [{}])[0].get("points") or [None])[0]
+            if isinstance(ice, (list, tuple)) and len(ice) >= 2 and abs(float(ice[1])) <= _SAME_TICK:
+                ends = dict(data.get("endMembers") or {})
+                ends["ice"] = {"x": float(ice[0]), "labelTemperature": 0.0}
+                data["endMembers"] = ends
             path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except (OSError, KeyError, ValueError, json.JSONDecodeError):
         return

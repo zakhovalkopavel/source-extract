@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from source_extract.review.binary_axis_correct import correct_y_tick
+from source_extract.review.binary_axes import axes_from_digitization
 
 
 def _session() -> dict:
@@ -57,5 +58,29 @@ def test_zero_tick_on_the_printed_row_reads_zero(monkeypatch) -> None:
     assert axes["values"] == [20.0, 0.0]
     assert abs(axes["pixels"][1] - 1114.0) < 0.01
     ice = corrected["draft"]["liquidus"][0]["points"][0]
-    assert abs(ice[1] - 0.0) < 0.3
+    assert ice == [0.0, 0.0]
     assert corrected["draft"]["invariantPoints"][0]["temperature_C"] < -10
+
+
+def test_zero_tick_moves_l0_0_to_pure_water_at_zero(monkeypatch) -> None:
+    session = _session()
+    session["draft"]["liquidus"][0]["points"] = [[12.5, -8.0], [25.8, -47.0]]
+    monkeypatch.setattr("source_extract.review.binary_axis_correct.save_session", lambda _session: None)
+
+    def refresh(_session, branch) -> None:
+        # Simulate a stroke refit that would otherwise leave the first anchor off water.
+        points = branch.get("points") or []
+        if points:
+            points[0] = [12.5, -1.0]
+
+    monkeypatch.setattr(
+        "source_extract.review.binary_axis_correct.refresh_liquidus_fits",
+        refresh,
+    )
+    corrected = correct_y_tick(session, image_pixel=[130.0, 1114.0], temperature=0.0)
+    ice = corrected["draft"]["liquidus"][0]["points"][0]
+    assert ice == [0.0, 0.0]
+    axes = axes_from_digitization(corrected["draft"])
+    assert axes is not None
+    _px, py = axes.to_pixel(ice[0], ice[1])
+    assert abs(py - 1114.0) < 1.0
