@@ -14,7 +14,7 @@ def coalesce_liquidus_junctions(session: dict[str, Any]) -> bool:
     draft = session.get("draft") or {}
     axes = axes_from_digitization(draft)
     if axes is None:
-        return False
+        return _drop_short_branches(session)
     origin = _origin(session)
     changed = _snap_named_junctions(draft, axes)
     anchors = _anchors(draft, axes, origin)
@@ -32,6 +32,8 @@ def coalesce_liquidus_junctions(session: dict[str, Any]) -> bool:
     if _snap_near_invariants(draft, axes, origin):
         changed = True
     if _drop_repeated_anchors(draft):
+        changed = True
+    if _drop_short_branches(session):
         changed = True
     if not changed:
         return False
@@ -163,6 +165,32 @@ def _drop_repeated_anchors(draft: dict[str, Any]) -> bool:
         if fits and len(fits) == len(points) - 1:
             branch["fits"] = [fits[keep[index + 1] - 1] for index in range(len(keep) - 1)]
     return changed
+
+
+def _drop_short_branches(session: dict[str, Any]) -> bool:
+    """Remove a section whose merged ends left one anchor and no span."""
+    draft = session.get("draft") or {}
+    branches = list(draft.get("liquidus") or [])
+    kept: list[tuple[int, dict[str, Any]]] = []
+    for index, branch in enumerate(branches):
+        points = [
+            point
+            for point in branch.get("points") or []
+            if isinstance(point, (list, tuple)) and len(point) >= 2
+        ]
+        if len(points) >= 2:
+            kept.append((index, branch))
+    if len(kept) == len(branches):
+        return False
+    draft["liquidus"] = [branch for _index, branch in kept]
+    provenance = session.setdefault("provenance", {})
+    previous = provenance.get("liquidus") or {}
+    provenance["liquidus"] = {
+        str(new_index): previous[str(old_index)]
+        for new_index, (old_index, _branch) in enumerate(kept)
+        if str(old_index) in previous
+    }
+    return True
 
 
 def _same_point(left, right) -> bool:

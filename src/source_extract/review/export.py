@@ -238,6 +238,9 @@ def confirm_session(session: dict[str, Any]) -> dict[str, Any]:
 
 
 def _confirm_bound_session(session: dict[str, Any]) -> dict[str, Any]:
+    from source_extract.review.liquidus_junction_coalesce import coalesce_liquidus_junctions
+
+    coalesce_liquidus_junctions(session)
     validate_session_for_confirm(session)
     RP.ensure_dirs()
     system_id = session["systemId"]

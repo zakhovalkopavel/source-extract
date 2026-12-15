@@ -30,6 +30,26 @@ def test_named_junction_ends_sit_on_the_invariant() -> None:
     assert left == [round(expected[0], 1), round(expected[1], 1)]
 
 
+def test_merged_section_with_one_anchor_is_removed() -> None:
+    session = _session()
+    session["draft"]["liquidus"].append(
+        {
+            "phase": "solid",
+            "from": "j2",
+            "to": "j3",
+            "points": [[32.2, -4.7]],
+            "fits": [],
+        }
+    )
+    session["provenance"] = {"liquidus": {"0": "user", "1": "user", "2": "user"}}
+    assert coalesce_liquidus_junctions(session)
+    branches = session["draft"]["liquidus"]
+    assert len(branches) == 2
+    assert all(len(branch["points"]) >= 2 for branch in branches)
+    assert all(branch.get("fits") for branch in branches)
+    assert session["provenance"]["liquidus"] == {"0": "user", "1": "user"}
+
+
 def test_near_section_ends_become_one_point() -> None:
     session = _session()
     changed = coalesce_liquidus_junctions(session)

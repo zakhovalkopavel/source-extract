@@ -62,6 +62,40 @@ def test_confirm_writes_dataset_with_fits(tmp_path: Path, monkeypatch) -> None:
     assert session.get("confirmedAt")
 
 
+def test_confirm_drops_a_merged_section_with_no_span(tmp_path: Path, monkeypatch) -> None:
+    dataset = tmp_path / "dataset"
+    work = tmp_path / "work"
+    image = tmp_path / "base.png"
+    image.write_bytes(b"png")
+    monkeypatch.setattr("source_extract.review.export.RP.using_adapter", lambda _adapter: nullcontext())
+    monkeypatch.setattr("source_extract.review.export.RP.ensure_dirs", lambda: None)
+    monkeypatch.setattr("source_extract.review.export.RP.confirmed_dir", lambda: work / "confirmed")
+    monkeypatch.setattr("source_extract.review.export.RP.dataset_dir", lambda: dataset)
+    monkeypatch.setattr("source_extract.review.export.RP.work_dir", lambda: work)
+    monkeypatch.setattr(
+        "source_extract.review.export.render_confirmed_overlay",
+        lambda _session, path: Path(path).write_bytes(b"overlay"),
+    )
+    monkeypatch.setattr("source_extract.review.session_persist.save_session", lambda _session: None)
+
+    session = _binary_session()
+    session["image"] = {"path": str(image)}
+    session["draft"]["liquidus"].append(
+        {
+            "phase": "solid",
+            "from": "nano2-j2",
+            "to": "nano2-j3",
+            "points": [[41.9, -4.9]],
+            "fits": [],
+        }
+    )
+    result = confirm_session(session)
+    written = json.loads((dataset / "systems" / "h2o-mgcl2.json").read_text(encoding="utf-8"))
+    assert result["summary"]["n_liquidus"] == 1
+    assert written["liquidus"][0]["fits"]
+    assert all(len(branch["points"]) >= 2 for branch in written["liquidus"])
+
+
 def test_confirm_refuses_liquidus_without_fits(monkeypatch) -> None:
     monkeypatch.setattr("source_extract.review.export.RP.using_adapter", lambda _adapter: nullcontext())
     session = _binary_session()
