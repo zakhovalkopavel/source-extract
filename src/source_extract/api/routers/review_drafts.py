@@ -43,6 +43,22 @@ def get_readonly_draft(
     return public_readonly_draft(_load_readonly(system_id, draftSource, adapterId))
 
 
+@router.get("/drafts/{system_id}/confirmed")
+def get_confirmed_draft(
+    system_id: str,
+    draftSource: str | None = Query(default=None),
+    adapterId: str | None = Query(default=None),
+) -> dict[str, Any]:
+    from source_extract.review.confirmed_history import confirmed_readonly_session
+
+    try:
+        return public_readonly_draft(
+            confirmed_readonly_session(_load_readonly(system_id, draftSource, adapterId))
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 @router.get("/drafts/{system_id}/image")
 def readonly_draft_image(
     system_id: str,

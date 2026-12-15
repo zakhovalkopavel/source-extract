@@ -14,6 +14,11 @@ from source_extract.diagrams.detection.ink_mask import ink_mask
 from source_extract.diagrams.tracing.curve_tracer import trace_path
 
 
+def scan_mask(session: dict[str, Any]) -> tuple[np.ndarray | None, tuple[float, float]]:
+    """Ink mask of the review scan, with the page origin."""
+    return _scan_mask(session)
+
+
 def trace_printed_span(
     session: dict[str, Any],
     start_page: Sequence[float],

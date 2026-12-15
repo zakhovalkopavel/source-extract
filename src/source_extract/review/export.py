@@ -268,7 +268,8 @@ def _confirm_bound_session(session: dict[str, Any]) -> dict[str, Any]:
 
     dataset_path = _write_final_dataset(system_id, confirmed, overlay_path)
 
-    session["status"] = "confirmed"
+    session["status"] = "reviewing"
+    session["confirmedAt"] = confirmed["digitization"]["confirmedAt"]
     from source_extract.review.session_persist import save_session
 
     save_session(session)

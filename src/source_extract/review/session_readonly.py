@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 from typing import Any
 
 from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft
@@ -105,8 +106,16 @@ def build_readonly_session(
     adapter_id: str | None = None,
 ) -> dict[str, Any]:
     """In-memory reviewing session shaped like create_session, never saved."""
-    draft_kind, draft_path = _resolve_draft_path(system_id, preferred=preferred_source)
-    draft = json.loads(draft_path.read_text(encoding="utf-8"))
+    from source_extract.review.session_factory import find_reusable_session
+
+    working = find_reusable_session(system_id, preferred_source=preferred_source)
+    if working is not None:
+        draft_kind = str(working.get("draftSource") or preferred_source or "candidates")
+        draft_path = Path(str(working.get("systemId") or system_id))
+        draft = copy.deepcopy(working["draft"])
+    else:
+        draft_kind, draft_path = _resolve_draft_path(system_id, preferred=preferred_source)
+        draft = json.loads(draft_path.read_text(encoding="utf-8"))
     draft.setdefault("invariantPoints", [])
     draft.setdefault("phases", draft.get("phases") or [])
     binary = is_binary_draft(draft)
@@ -175,13 +184,10 @@ def build_readonly_session(
         assign_isotherm_temps_from_labels(session)
     else:
         session["nodes"] = []
-        from source_extract.review.liquidus_junction_coalesce import coalesce_liquidus_junctions
-
-        coalesce_liquidus_junctions(session)
-        from source_extract.review.liquidus_move_refit import refit_offstroke_liquidus
-
-        refit_offstroke_liquidus(session)
     session["view"] = _build_view(session)
+    from source_extract.review.confirmed_history import has_confirmed
+
+    session["hasConfirmed"] = has_confirmed(str(session.get("systemId") or system_id))
     return session
 
 
@@ -251,4 +257,5 @@ def public_readonly_draft(session: dict[str, Any]) -> dict[str, Any]:
             "canConfirm": False,
             "missingIsothermTemperatures": missing_iso_t,
         },
+        "hasConfirmed": bool(session.get("hasConfirmed")),
     }

@@ -9,7 +9,8 @@ import math
 
 from source_extract.diagrams.constants.curve_fit import CURVE_FIT
 from source_extract.diagrams.models.binary_calibration import BinaryCalibration
-from source_extract.diagrams.tracing.critical_point_finder import find_critical_points
+from source_extract.diagrams.tracing.average_line_filter import filter_average_line
+from source_extract.diagrams.tracing.critical_point_finder import count_turns, find_critical_points
 
 
 def fit_curve_segment(
@@ -20,34 +21,61 @@ def fit_curve_segment(
     *,
     max_degree: int,
     manual: bool = False,
+    mask=None,
+    origin: tuple[float, float] = (0.0, 0.0),
 ) -> dict:
     """One span from ``start`` to ``end`` in ``[wt%, °C]``.
 
     A single-valued span is an explicit polynomial. A span with two values of
     the dependent coordinate for one independent coordinate is parametric.
-    The degree is the lowest one whose stroke stays within the pixel tolerance.
+    Degree 2 is kept when its offset outside the printed stroke is under one
+    line thickness. A span that turns several times may use degree 3 or 4.
     A manual span uses at most a cubic and rejects an interior critical point.
     """
+    stroke = filter_average_line(list(stroke))
     data = [calibration.to_data(px, py) for px, py in stroke] or [start, end]
-    tolerance = float(CURVE_FIT["tolerancePx"])
-    chosen: list[dict] = []
-    fallback: list[dict] = []
+    if manual:
+        return _manual_fit(data, stroke, start, end, calibration, max_degree)
+    from source_extract.diagrams.tracing.printed_stroke_offset import line_thickness, outside_edge_offset
+
+    thickness = line_thickness(stroke, mask, origin)
+    prefer = float(CURVE_FIT["preferOffsetThickness"]) * thickness
+    allowed = min(max_degree, int(CURVE_FIT["preferredDegree"]))
+    if count_turns(stroke) >= int(CURVE_FIT["severalTurns"]):
+        allowed = max_degree
+    fitted: list[tuple[dict, float]] = []
     for kind, variable in _representations(data, start, end):
-        fit = _best_degree(kind, variable, data, stroke, start, end, calibration, max_degree, manual)
-        if fit is None:
-            continue
-        fallback.append(fit)
-        if fit["maxDeviation_px"] <= tolerance:
-            chosen.append(fit)
-    if chosen:
-        chosen.sort(key=lambda item: (item["degree"], 0 if item["kind"] == "explicit" else 1, item["maxDeviation_px"]))
-        return chosen[0]
-    if fallback:
-        fallback.sort(key=lambda item: (item["maxDeviation_px"], item["degree"]))
-        return fallback[0]
-    fit = _fit("explicit", "wt", 1, data, start, end)
-    fit["maxDeviation_px"] = _deviation(stroke, fit, calibration)
-    return fit
+        for degree in range(1, allowed + 1):
+            fit = _fit(kind, variable, degree, data, start, end)
+            fit["maxDeviation_px"] = _deviation(stroke, fit, calibration)
+            if _strays(stroke, fit, calibration):
+                continue
+            fitted.append((fit, outside_edge_offset(fit, stroke, calibration, mask, origin)))
+    if not fitted:
+        fit = _fit("explicit", "wt", 1, data, start, end)
+        fit["maxDeviation_px"] = _deviation(stroke, fit, calibration)
+        return fit
+    straight = float(CURVE_FIT["straightOffsetPx"])
+    lines = [item for item in fitted if item[0]["degree"] == 1 and item[1] <= straight]
+    if lines:
+        lines.sort(key=lambda item: (0 if item[0]["kind"] == "explicit" else 1, item[1]))
+        return lines[0][0]
+    preferred = [
+        item
+        for item in fitted
+        if item[0]["degree"] == int(CURVE_FIT["preferredDegree"]) and item[1] < prefer
+    ]
+    if preferred:
+        preferred.sort(key=lambda item: (0 if item[0]["kind"] == "explicit" else 1, item[1]))
+        return preferred[0][0]
+    higher = [item for item in fitted if item[0]["degree"] > int(CURVE_FIT["preferredDegree"]) and item[1] < prefer]
+    if higher:
+        higher.sort(key=lambda item: (item[0]["degree"], 0 if item[0]["kind"] == "explicit" else 1, item[1]))
+        return higher[0][0]
+    curved = [item for item in fitted if item[0]["degree"] > 1]
+    pool = curved or fitted
+    pool.sort(key=lambda item: (item[1], item[0]["degree"]))
+    return pool[0][0]
 
 
 def evaluate_fit(fit: dict, calibration: BinaryCalibration) -> list[tuple[float, float]]:
@@ -72,6 +100,28 @@ def _representations(
         found.append(("explicit", "temperature"))
     found.append(("parametric", "u"))
     return found
+
+
+def _manual_fit(data, stroke, start, end, calibration, max_degree) -> dict:
+    tolerance = float(CURVE_FIT["tolerancePx"])
+    chosen: list[dict] = []
+    fallback: list[dict] = []
+    for kind, variable in _representations(data, start, end):
+        fit = _best_degree(kind, variable, data, stroke, start, end, calibration, max_degree, True)
+        if fit is None:
+            continue
+        fallback.append(fit)
+        if fit["maxDeviation_px"] <= tolerance:
+            chosen.append(fit)
+    if chosen:
+        chosen.sort(key=lambda item: (item["degree"], 0 if item["kind"] == "explicit" else 1, item["maxDeviation_px"]))
+        return chosen[0]
+    if fallback:
+        fallback.sort(key=lambda item: (item["maxDeviation_px"], item["degree"]))
+        return fallback[0]
+    fit = _fit("explicit", "wt", 1, data, start, end)
+    fit["maxDeviation_px"] = _deviation(stroke, fit, calibration)
+    return fit
 
 
 def _best_degree(kind, variable, data, stroke, start, end, calibration, max_degree, manual) -> dict | None:

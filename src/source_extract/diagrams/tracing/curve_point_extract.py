@@ -6,6 +6,7 @@ from __future__ import annotations
 import numpy as np
 
 from source_extract.diagrams.constants.curve_fit import CURVE_FIT
+from source_extract.diagrams.tracing.average_line_filter import filter_average_line
 from source_extract.diagrams.tracing.curve_tracer import trace_path
 
 
@@ -23,8 +24,8 @@ def extract_curve_points(
     if len(pixels) < 2:
         return list(pixels)
     cleaned = _replace_detours(mask, pixels, marks)
-    repaired = _repair_spikes(cleaned)
-    return _smooth(repaired, int(CURVE_FIT["fitSmoothRadius"]))
+    filtered = filter_average_line(cleaned)
+    return _smooth(filtered, int(CURVE_FIT["fitSmoothRadius"]))
 
 
 def _replace_detours(mask, pixels, marks) -> list[tuple[float, float]]:

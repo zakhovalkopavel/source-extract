@@ -5,10 +5,10 @@ from __future__ import annotations
 import math
 from typing import Any, Sequence
 
-from source_extract.diagrams.constants.curve_fit import CURVE_FIT
-from source_extract.diagrams.tracing.curve_segment_fitter import evaluate_fit, fit_curve_segment
+from source_extract.diagrams.tracing.curve_segment_fitter import evaluate_fit
 from source_extract.review.binary_axes import axes_from_digitization, is_binary_draft
-from source_extract.review.liquidus_stroke_trace import snap_printed_pixel, trace_printed_span
+from source_extract.review.liquidus_curve_refresh import refresh_liquidus_fits
+from source_extract.review.liquidus_stroke_trace import snap_printed_pixel
 from source_extract.review.nodes_attach import _page_to_image_pixel
 from source_extract.review.session_persist import _push_undo, save_session
 
@@ -43,7 +43,7 @@ def add_liquidus_point(
     fits = list(branch.get("fits") or [])
     points.insert(insert_at, point)
     branch["points"] = points
-    branch["fits"] = _fits_after_insert(session, fits, points, insert_at, axes)
+    refresh_liquidus_fits(session, branch)
     session.setdefault("provenance", {}).setdefault("liquidus", {})[str(contour_index)] = "user"
     save_session(session)
     return session

@@ -151,5 +151,12 @@ def public_session(session: dict[str, Any]) -> dict[str, Any]:
             "canConfirm": len(missing_iso_t) == 0,
             "missingIsothermTemperatures": missing_iso_t,
         },
+        "hasConfirmed": _has_confirmed(session),
     }
+
+
+def _has_confirmed(session: dict[str, Any]) -> bool:
+    from source_extract.review.confirmed_history import has_confirmed
+
+    return has_confirmed(str(session.get("systemId") or ""))
 

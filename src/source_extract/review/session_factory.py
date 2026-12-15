@@ -38,9 +38,9 @@ def find_reusable_session(
     system_id: str,
     preferred_source: str | None = None,
 ) -> dict[str, Any] | None:
-    """Latest non-confirmed session for this system.
+    """Latest saved session for this system, including a confirmed working copy.
 
-    ``preferred_source`` is ignored for matching — one reviewing session per system —
+    ``preferred_source`` is ignored for matching — one working session per system —
     so switching auto-full ↔ candidates does not spawn duplicates.
     """
     del preferred_source  # reserved for callers; reuse is per-system only
@@ -53,8 +53,6 @@ def find_reusable_session(
         except (OSError, json.JSONDecodeError):
             continue
         if (s.get("systemId") or "").lower() != needle:
-            continue
-        if s.get("status") == "confirmed":
             continue
         # Skip legacy stub sessions (old SessionStore) without a draft payload
         if not isinstance(s.get("draft"), dict):
@@ -138,14 +136,7 @@ def create_session(
     if not force_new:
         existing = find_reusable_session(system_id, preferred_source=preferred_source)
         if existing is not None:
-            # Switching draft source (e.g. after Analyze → auto-full) must reload JSON + raster
-            if preferred_source and existing.get("draftSource") != preferred_source:
-                try:
-                    from source_extract.review.session_public import reload_draft_from_disk
-
-                    return reload_draft_from_disk(existing, preferred_source=preferred_source)
-                except (FileNotFoundError, ValueError):
-                    pass
+            # An active session is the last working variant; open reads it as saved.
             pixel_origin = _read_curves_pixel_origin(system_id)
             existing["pixelOrigin"] = list(pixel_origin)
             binary = is_binary_draft(existing.get("draft"))
@@ -170,10 +161,7 @@ def create_session(
                 existing["nodes"] = []
             # Re-crop to the pipeline PNG pageOrigin every open (avoids stale offsets)
             existing = _refresh_session_image(existing)
-            if binary:
-                from source_extract.review.liquidus_move_refit import refit_offstroke_liquidus
-
-                refit_offstroke_liquidus(existing)
+            existing["status"] = "reviewing"
             existing["view"] = _build_view(existing)
             save_session(existing)
             return existing
@@ -248,9 +236,6 @@ def create_session(
     else:
         # Re-derive base from atlas page (render on demand) so binary opens show the scan
         session = _refresh_session_image(session)
-        from source_extract.review.liquidus_move_refit import refit_offstroke_liquidus
-
-        refit_offstroke_liquidus(session)
     session["view"] = _build_view(session)
     save_session(session)
     return session

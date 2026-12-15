@@ -142,6 +142,46 @@ def confirm(session_id: str) -> dict[str, Any]:
         return {"ok": True, **result, "session": S.public_session(S.load_session(session_id))}
 
 
+@router.get("/sessions/{session_id}/confirmed")
+def view_confirmed(session_id: str) -> dict[str, Any]:
+    from source_extract.review.confirmed_history import confirmed_readonly_session
+
+    session = _load(session_id)
+    with RP.using_adapter(session.get("adapterId")):
+        try:
+            return S.public_session(confirmed_readonly_session(session))
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+
+@router.post("/sessions/{session_id}/rollback-confirmed", dependencies=[Depends(require_admin)])
+def rollback_confirmed(session_id: str) -> dict[str, Any]:
+    from source_extract.review.confirmed_history import rollback_to_confirmed
+
+    session = _load(session_id)
+    with RP.using_adapter(session.get("adapterId")):
+        try:
+            return S.public_session(rollback_to_confirmed(session))
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+
+@router.post("/sessions/{session_id}/clear-history", dependencies=[Depends(require_admin)])
+def clear_history(session_id: str) -> dict[str, Any]:
+    from source_extract.review.confirmed_history import clear_intermediate_history
+
+    session = _load(session_id)
+    with RP.using_adapter(session.get("adapterId")):
+        try:
+            cleared = clear_intermediate_history(str(session.get("systemId") or ""))
+            restored = S.create_session(str(session.get("systemId") or ""), preferred_source="systems")
+            restored["adapterId"] = session.get("adapterId")
+            S.save_session(restored)
+            return {"ok": True, **cleared, "session": S.public_session(restored)}
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+
 @router.post(
     "/sessions/{session_id}/guidance/refresh",
     dependencies=[Depends(require_admin)],

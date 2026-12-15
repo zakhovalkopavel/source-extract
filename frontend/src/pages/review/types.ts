@@ -140,6 +140,8 @@ export type ReviewSession = {
     synthetic?: boolean;
   };
   undoDepth?: number;
+  hasConfirmed?: boolean;
+  viewingConfirmed?: boolean;
   validation?: {
     canConfirm?: boolean;
     missingIsothermTemperatures?: unknown[];

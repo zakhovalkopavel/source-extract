@@ -8,6 +8,7 @@ from source_extract.diagrams.models.binary_calibration import BinaryCalibration
 from source_extract.diagrams.models.constructed_curve import ConstructedCurve
 from source_extract.diagrams.tracing.critical_point_finder import find_critical_points
 from source_extract.diagrams.tracing.curve_segment_fitter import evaluate_fit, fit_curve_segment
+from source_extract.diagrams.tracing.curve_span_fitter import fit_printed_span
 from source_extract.diagrams.tracing.trim_axis_run import trim_axis_run
 
 
@@ -16,6 +17,8 @@ def construct_curve(
     calibration: BinaryCalibration,
     start: tuple[float, float],
     end: tuple[float, float],
+    mask=None,
+    origin: tuple[float, float] = (0.0, 0.0),
 ) -> ConstructedCurve:
     """Extracted stroke → anchors at the ends and at inflections and corners → one fit per span."""
     stroke = list(pixels)
@@ -30,26 +33,30 @@ def construct_curve(
     stroke = trimmed
     indices = find_critical_points(stroke)
     anchors = [_anchor(stroke[i], calibration, start_drawn if i == 0 else None, end_drawn if i == len(stroke) - 1 else None) for i in indices]
+    points = [anchors[0]]
     fits = []
     display: list[tuple[float, float]] = []
     deviation = 0.0
     for anchor_index, (left, right) in enumerate(zip(indices, indices[1:])):
-        fit = fit_curve_segment(
+        span_points, span_fits = fit_printed_span(
             stroke[left:right + 1],
             (anchors[anchor_index][0], anchors[anchor_index][1]),
             (anchors[anchor_index + 1][0], anchors[anchor_index + 1][1]),
             calibration,
-            max_degree=int(CURVE_FIT["maxAutoDegree"]),
+            mask,
+            origin,
         )
-        fits.append(fit)
-        deviation = max(deviation, float(fit["maxDeviation_px"]))
-        piece = evaluate_fit(fit, calibration)
-        display.extend(piece if not display else piece[1:])
+        points.extend(span_points[1:])
+        for fit in span_fits:
+            fits.append(fit)
+            deviation = max(deviation, float(fit["maxDeviation_px"]))
+            piece = evaluate_fit(fit, calibration)
+            display.extend(piece if not display else piece[1:])
     return ConstructedCurve(
-        points=anchors,
+        points=points,
         fits=fits,
         display_pixels=display,
-        anchor_pixels=[calibration.to_pixel(p[0], p[1]) for p in anchors],
+        anchor_pixels=[calibration.to_pixel(p[0], p[1]) for p in points],
         max_deviation_px=deviation,
         manual=False,
     )

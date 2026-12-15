@@ -15,6 +15,7 @@ import { seClient } from '../shared/api/se-client';
 import { isAdminAuthenticated } from '../shared/auth/read-admin-token';
 import {
   guestUndoDepth,
+  loadGuestDraft,
   popGuestUndo,
   saveGuestDraft,
 } from '../shared/guest-draft/guest-draft-storage';
@@ -51,6 +52,7 @@ export function ReviewPage() {
   const [adapterId, setAdapterId] = useState(MINERAL_ADAPTER);
   const [filter, setFilter] = useState('');
   const [session, setSession] = useState<ReviewSession | null>(null);
+  const [latestSession, setLatestSession] = useState<ReviewSession | null>(null);
   const [tool, setTool] = useState<ToolMode>('select');
   const [seedKind, setSeedKind] = useState<SeedCurveKind>('boundary');
   const [opacity, setOpacity] = useState<ViewOpacity>({ ...DEFAULT_VIEW_OPACITY });
@@ -174,18 +176,28 @@ export function ReviewPage() {
   }, [systems.data, filter]);
 
   const setSessionAndPersist = useCallback((next: ReviewSession) => {
+    if (next.viewingConfirmed) {
+      setSession(next);
+      return;
+    }
     if (next.persistence === 'guest') {
       next.undoDepth = guestUndoDepth(next.systemId);
       saveGuestDraft(next);
     }
+    setLatestSession(next);
     setSession(next);
   }, []);
 
   const openSystem = useMutation({
     mutationFn: async (row: SystemRow) => {
       const openGuest = async () => {
-        // Always refetch so pageOrigin / view stay aligned with the server draft
-        // (stale sessionStorage can keep a wrong binary origin after fixes).
+        const local = loadGuestDraft(row.id);
+        if (local?.view) {
+          local.adapterId = adapterId;
+          local.persistence = 'guest';
+          local.undoDepth = guestUndoDepth(row.id);
+          return local;
+        }
         const q = new URLSearchParams({ adapterId });
         if (row.draftSource) q.set('draftSource', row.draftSource);
         const draft = (
@@ -221,6 +233,7 @@ export function ReviewPage() {
       }
     },
     onSuccess: (s) => {
+      setLatestSession(s);
       setSession(s);
       const solid = (s.phases || []).find((p) => p !== 'boiling');
       setSeedField((prev) => prev || solid || s.phases?.[0] || '');
@@ -474,8 +487,51 @@ export function ReviewPage() {
               }
               busy={openSystem.isPending}
               undoDepth={session.undoDepth ?? 0}
-              canConfirm={isAdmin && session.validation?.canConfirm !== false}
+              canConfirm={isAdmin && session.validation?.canConfirm !== false && !session.viewingConfirmed}
+              hasConfirmed={Boolean(session.hasConfirmed)}
+              viewingConfirmed={Boolean(session.viewingConfirmed)}
               onUndo={() => void doUndo()}
+              onViewConfirmed={async () => {
+                const latest = latestSession || session;
+                setLatestSession(latest);
+                const q = new URLSearchParams({ adapterId: latest.adapterId || adapterId });
+                if (latest.draftSource) q.set('draftSource', latest.draftSource);
+                const confirmed = isAdmin && latest.persistence === 'server'
+                  ? ((await seClient.get(`/review/sessions/${latest.id}/confirmed`)).data as ReviewSession)
+                  : ((await seClient.get(`/review/drafts/${encodeURIComponent(latest.systemId)}/confirmed?${q}`)).data as ReviewSession);
+                confirmed.persistence = latest.persistence;
+                confirmed.hasConfirmed = true;
+                confirmed.viewingConfirmed = true;
+                confirmed.validation = { ...(confirmed.validation || {}), canConfirm: false };
+                setSession(confirmed);
+                setStatus(`Viewing confirmed ${latest.systemId}`);
+              }}
+              onBackToLatest={() => {
+                if (latestSession) {
+                  setSession(latestSession);
+                  setStatus(`Latest ${latestSession.systemId}`);
+                }
+              }}
+              onRollbackConfirmed={async () => {
+                if (!isAdmin || session.persistence !== 'server') return;
+                const res = await seClient.post(`/review/sessions/${session.id}/rollback-confirmed`);
+                const next = res.data as ReviewSession;
+                next.persistence = 'server';
+                setLatestSession(next);
+                setSession(next);
+                setStatus(`Rolled back ${next.systemId} to the confirmed version`);
+              }}
+              onClearHistory={async () => {
+                if (!isAdmin || session.persistence !== 'server') return;
+                const res = await seClient.post(`/review/sessions/${session.id}/clear-history`);
+                const data = res.data as { session?: ReviewSession };
+                if (data.session) {
+                  data.session.persistence = 'server';
+                  setLatestSession(data.session);
+                  setSession(data.session);
+                }
+                setStatus(`Cleared intermediate history for ${session.systemId}`);
+              }}
               onConfirm={async () => {
                 if (!isAdmin) return;
                 const res = await seClient.post(`/review/sessions/${session.id}/confirm`);
@@ -486,6 +542,8 @@ export function ReviewPage() {
                 };
                 if (data.session) {
                   data.session.persistence = 'server';
+                  data.session.hasConfirmed = true;
+                  setLatestSession(data.session);
                   setSession(data.session);
                 }
                 const fits = data.summary?.n_fits ?? 0;

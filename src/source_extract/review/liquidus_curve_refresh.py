@@ -3,11 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from source_extract.diagrams.constants.curve_fit import CURVE_FIT
 from source_extract.diagrams.tracing.curve_constructor import construct_manual_curve
-from source_extract.diagrams.tracing.curve_segment_fitter import fit_curve_segment
+from source_extract.diagrams.tracing.curve_span_fitter import fit_printed_span
 from source_extract.review.binary_axes import axes_from_digitization
-from source_extract.review.liquidus_stroke_trace import trace_printed_span
+from source_extract.review.liquidus_stroke_trace import scan_mask, trace_printed_span
 
 _SAME = 1e-6
 
@@ -40,15 +39,11 @@ def fits_after_delete(
         stroke = trace_printed_span(session, axes.to_pixel(*start), axes.to_pixel(*end))
         if len(stroke) < 2:
             return None
-        fits.append(
-            fit_curve_segment(
-                stroke,
-                start,
-                end,
-                axes,
-                max_degree=int(CURVE_FIT["maxAutoDegree"]),
-            )
-        )
+        mask, origin = scan_mask(session)
+        _span_points, span_fits = fit_printed_span(stroke, start, end, axes, mask, origin)
+        if len(span_fits) != 1:
+            return None
+        fits.extend(span_fits)
     return fits
 
 
@@ -66,7 +61,7 @@ def _same(left, right) -> bool:
 
 
 def refresh_liquidus_fits(session: dict[str, Any], branch: dict[str, Any]) -> None:
-    """Refit each remaining span on the printed stroke. Automatic spans are not split again."""
+    """Refit each remaining span on the printed stroke and split a span that leaves the stroke."""
     points = [tuple(p) for p in branch.get("points") or [] if isinstance(p, (list, tuple)) and len(p) >= 2]
     if len(points) < 2:
         branch.pop("fits", None)
@@ -76,7 +71,8 @@ def refresh_liquidus_fits(session: dict[str, Any], branch: dict[str, Any]) -> No
         return
     printed = _printed_fits(session, points, axes)
     if printed is not None:
-        branch["fits"] = printed
+        branch["points"] = printed[0]
+        branch["fits"] = printed[1]
         branch["construction"] = "stroke"
         return
     built = construct_manual_curve(points, axes)
@@ -85,19 +81,15 @@ def refresh_liquidus_fits(session: dict[str, Any], branch: dict[str, Any]) -> No
     branch["construction"] = "manual"
 
 
-def _printed_fits(session, points, axes) -> list[dict[str, Any]] | None:
+def _printed_fits(session, points, axes):
+    rebuilt = [[float(points[0][0]), float(points[0][1])]]
     fits: list[dict[str, Any]] = []
+    mask, origin = scan_mask(session)
     for start, end in zip(points, points[1:]):
         stroke = trace_printed_span(session, axes.to_pixel(*start), axes.to_pixel(*end))
         if len(stroke) < 2:
             return None
-        fits.append(
-            fit_curve_segment(
-                stroke,
-                start,
-                end,
-                axes,
-                max_degree=int(CURVE_FIT["maxAutoDegree"]),
-            )
-        )
-    return fits
+        span_points, span_fits = fit_printed_span(stroke, start, end, axes, mask, origin)
+        rebuilt.extend([[point[0], point[1]] for point in span_points[1:]])
+        fits.extend(span_fits)
+    return rebuilt, fits

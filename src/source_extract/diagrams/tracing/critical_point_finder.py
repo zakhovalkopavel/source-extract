@@ -10,6 +10,24 @@ import numpy as np
 from source_extract.diagrams.constants.curve_fit import CURVE_FIT
 
 
+def count_turns(pixels: list[tuple[float, float]]) -> int:
+    """How many heading turns stay above ``turnDeg`` after nearby turns merge."""
+    if len(pixels) < 3:
+        return 0
+    pts = _smooth(np.asarray(pixels, float), int(CURVE_FIT["smoothRadius"]))
+    limit = math.radians(float(CURVE_FIT["turnDeg"]))
+    found = [i for i in range(1, len(pts) - 1) if _turn(pts, i) >= limit]
+    if not found:
+        return 0
+    merged = 1
+    previous = found[0]
+    for index in found[1:]:
+        if float(np.linalg.norm(pts[index] - pts[previous])) >= float(CURVE_FIT["mergePx"]):
+            merged += 1
+            previous = index
+    return merged
+
+
 def find_critical_points(pixels: list[tuple[float, float]]) -> list[int]:
     """Indices of ends, corners and inflections along ``pixels``.
 

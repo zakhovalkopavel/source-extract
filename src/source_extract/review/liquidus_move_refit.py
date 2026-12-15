@@ -11,10 +11,11 @@ from PIL import Image
 
 from source_extract.diagrams.constants.curve_fit import CURVE_FIT
 from source_extract.diagrams.detection.ink_mask import ink_mask
-from source_extract.diagrams.tracing.curve_segment_fitter import evaluate_fit, fit_curve_segment
+from source_extract.diagrams.tracing.curve_segment_fitter import evaluate_fit
+from source_extract.diagrams.tracing.curve_span_fitter import fit_printed_span
 from source_extract.review.binary_axes import axes_from_digitization
 from source_extract.review.liquidus_curve_refresh import refresh_liquidus_fits
-from source_extract.review.liquidus_stroke_trace import trace_printed_span
+from source_extract.review.liquidus_stroke_trace import scan_mask, trace_printed_span
 
 _ANCHOR_EPS = 0.05
 
@@ -33,6 +34,7 @@ def refit_moved_liquidus(session: dict[str, Any], branch: dict[str, Any]) -> Non
     axes = axes_from_digitization(session.get("draft") or {})
     if axes is None:
         return
+    updated_points: list[tuple[float, float]] = [points[0]]
     updated: list[dict[str, Any]] = []
     for index, fit in enumerate(fits):
         start = points[index]
@@ -40,13 +42,17 @@ def refit_moved_liquidus(session: dict[str, Any], branch: dict[str, Any]) -> Non
         old_start = _anchor(fit.get("from"))
         old_end = _anchor(fit.get("to"))
         if old_start is None or old_end is None or (_same(start, old_start) and _same(end, old_end)):
+            updated_points.append(end)
             updated.append(fit)
             continue
-        printed = _printed_fit(session, axes, start, end)
+        printed = _printed_span(session, axes, start, end)
         if printed is None:
             refresh_liquidus_fits(session, branch)
             return
-        updated.append(printed)
+        span_points, span_fits = printed
+        updated_points.extend(span_points[1:])
+        updated.extend(span_fits)
+    branch["points"] = [[point[0], point[1]] for point in updated_points]
     branch["fits"] = updated
     branch["construction"] = "stroke"
 
@@ -76,11 +82,11 @@ def refit_offstroke_liquidus(session: dict[str, Any]) -> bool:
             if stored_gap <= limit:
                 updated.append(fit)
                 continue
-            printed = _printed_fit(session, axes, points[index], points[index + 1])
-            if printed is None or _fit_gap(printed, axes, mask, origin) >= stored_gap:
+            printed = _printed_span(session, axes, points[index], points[index + 1])
+            if printed is None or len(printed[1]) != 1 or _fit_gap(printed[1][0], axes, mask, origin) >= stored_gap:
                 updated.append(fit)
                 continue
-            updated.append(printed)
+            updated.append(printed[1][0])
             branch_changed = True
         if branch_changed:
             branch["fits"] = updated
@@ -89,17 +95,12 @@ def refit_offstroke_liquidus(session: dict[str, Any]) -> bool:
     return changed
 
 
-def _printed_fit(session, axes, start, end) -> dict[str, Any] | None:
+def _printed_span(session, axes, start, end):
     stroke = trace_printed_span(session, axes.to_pixel(*start), axes.to_pixel(*end))
     if len(stroke) < 2:
         return None
-    return fit_curve_segment(
-        stroke,
-        start,
-        end,
-        axes,
-        max_degree=int(CURVE_FIT["maxAutoDegree"]),
-    )
+    mask, origin = scan_mask(session)
+    return fit_printed_span(stroke, start, end, axes, mask, origin)
 
 
 def _fit_gap(fit, axes, mask, origin) -> float:

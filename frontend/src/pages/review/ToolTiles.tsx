@@ -39,9 +39,15 @@ type Props = {
   busy?: boolean;
   undoDepth?: number;
   canConfirm?: boolean;
+  hasConfirmed?: boolean;
+  viewingConfirmed?: boolean;
   onUndo: () => void;
   onRedo?: () => void;
   onConfirm: () => void;
+  onViewConfirmed?: () => void;
+  onBackToLatest?: () => void;
+  onRollbackConfirmed?: () => void;
+  onClearHistory?: () => void;
   onDeleteSelection: () => void;
   onCommitSeed?: () => void;
   onCancelSeed?: () => void;
@@ -133,9 +139,15 @@ export function ToolTiles({
   busy,
   undoDepth = 0,
   canConfirm = false,
+  hasConfirmed = false,
+  viewingConfirmed = false,
   onUndo,
   onRedo,
   onConfirm,
+  onViewConfirmed,
+  onBackToLatest,
+  onRollbackConfirmed,
+  onClearHistory,
   onDeleteSelection,
   onCommitSeed,
   onCancelSeed,
@@ -304,6 +316,51 @@ export function ToolTiles({
 
         <Box sx={{ flex: 1 }} />
 
+        {hasConfirmed && !viewingConfirmed && (
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={busy}
+            onClick={onViewConfirmed}
+            sx={{ height: 40, borderRadius: 1.5, textTransform: 'none' }}
+          >
+            View confirmed
+          </Button>
+        )}
+        {viewingConfirmed && (
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={busy}
+            onClick={onBackToLatest}
+            sx={{ height: 40, borderRadius: 1.5, textTransform: 'none' }}
+          >
+            Back to latest
+          </Button>
+        )}
+        {hasConfirmed && canConfirm && !viewingConfirmed && (
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={busy}
+            onClick={onRollbackConfirmed}
+            sx={{ height: 40, borderRadius: 1.5, textTransform: 'none' }}
+          >
+            Rollback to confirmed
+          </Button>
+        )}
+        {hasConfirmed && canConfirm && (
+          <Button
+            size="small"
+            color="warning"
+            variant="outlined"
+            disabled={busy}
+            onClick={onClearHistory}
+            sx={{ height: 40, borderRadius: 1.5, textTransform: 'none' }}
+          >
+            Clear history
+          </Button>
+        )}
         <Tooltip title="Accept the reviewed diagram into the dataset" arrow>
           <span>
             <Button
@@ -311,7 +368,7 @@ export function ToolTiles({
               color="success"
               variant="contained"
               startIcon={<CheckOutlinedIcon />}
-              disabled={busy || !canConfirm}
+              disabled={busy || !canConfirm || viewingConfirmed}
               onClick={onConfirm}
               sx={{ height: 40, borderRadius: 1.5, textTransform: 'none', fontWeight: 700 }}
             >

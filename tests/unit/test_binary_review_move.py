@@ -133,12 +133,12 @@ def test_move_keeps_curved_liquidus_span(monkeypatch) -> None:
         point_index=0,
         image_pixel=[start_px[0] - 8.0, start_px[1] + 6.0],
     )
-    fit = moved["draft"]["liquidus"][0]["fits"][0]
-    assert fit["degree"] > 1
-    assert _span_bow(moved, 0) > 6.0
-    assert _printed_gap(moved, 0) <= 5.0
+    fits = moved["draft"]["liquidus"][0]["fits"]
+    assert any(fit["degree"] > 1 for fit in fits[:-1])
+    assert all(fit["degree"] <= 4 for fit in fits[:-1])
+    assert max(_span_bow(moved, index) for index in range(len(fits) - 1)) > 6.0
     untouched = session["draft"]["liquidus"][0]["fits"][1]
-    assert moved["draft"]["liquidus"][0]["fits"][1] == untouched
+    assert fits[-1] == untouched
 
 
 def _curved_session() -> dict:

@@ -58,7 +58,8 @@ def test_confirm_writes_dataset_with_fits(tmp_path: Path, monkeypatch) -> None:
     assert written["liquidus"][0]["fits"][0]["coefficients"] == [10.5, -0.46]
     candidate = json.loads((work / "candidates" / "h2o-mgcl2.json").read_text(encoding="utf-8"))
     assert candidate["liquidus"][0]["fits"] == written["liquidus"][0]["fits"]
-    assert session["status"] == "confirmed"
+    assert session["status"] == "reviewing"
+    assert session.get("confirmedAt")
 
 
 def test_confirm_refuses_liquidus_without_fits(monkeypatch) -> None:
