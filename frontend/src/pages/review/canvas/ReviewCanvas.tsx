@@ -67,6 +67,8 @@ type Props = {
   onSeedCount?: (n: number) => void;
   /** After a successful seed commit — parent can switch tool / focus the new curve. */
   onSeedCommitted?: (curve: { kind: 'boundary' | 'isotherm' | 'liquidus'; index: number }) => void;
+  /** Temperature assigned to the next axis click. */
+  axisTemperatureC?: string;
 };
 
 function isAdditiveModifier(ev: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): boolean {
@@ -146,6 +148,7 @@ export function ReviewCanvas({
   seedTemperatureC = '1500',
   onSeedCount,
   onSeedCommitted,
+  axisTemperatureC = '0',
 }: Props) {
   const [selectedField, setSelectedField] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -380,6 +383,8 @@ export function ReviewCanvas({
       seedWaypoints: seed,
       opacity,
       selectedField,
+      pageOrigin: session.image?.pageOrigin,
+      imageWidth: session.image?.width,
     });
     if (dragPt) {
       ctx.fillStyle = '#fff';
@@ -746,6 +751,23 @@ export function ReviewCanvas({
     }
 
     const imgPt = toImage(screen);
+    if (tool === 'axis') {
+      const temperature = Number(axisTemperatureC);
+      if (!Number.isFinite(temperature)) {
+        onStatus('Enter the printed temperature before clicking the axis');
+        return;
+      }
+      void mutateReviewSession(session, '/axes/y-tick', {
+        pixel: { x: imgPt[0], y: imgPt[1] },
+        temperature_C: temperature,
+      })
+        .then((next) => {
+          onSession(next);
+          onStatus(`Temperature axis set to ${temperature} °C at the click`);
+        })
+        .catch((error: unknown) => onStatus(formatApiError(error)));
+      return;
+    }
     // Hit radii are screen pixels, converted to image pixels at the current zoom.
     // The pick radius covers the drawn marker, which stays a constant screen size.
     const markerPx = Math.max(IMAGE_POINT_TOL_PX, (Number(opacity.pointSize) || 3) + 2);

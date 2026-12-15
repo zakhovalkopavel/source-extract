@@ -9,7 +9,8 @@ export type ToolMode =
   | 'seed-isotherm'
   | 'seed-freezing'
   | 'seed-boiling'
-  | 'add-invariant';
+  | 'add-invariant'
+  | 'axis';
 
 export type SeedCurveKind = 'boundary' | 'isotherm' | 'freezing' | 'boiling';
 
@@ -86,6 +87,13 @@ export type SessionView = {
     wt?: number[];
     provenance?: string;
   }>;
+  axes?: {
+    y?: { values?: number[]; pixels?: number[] };
+    x?: { values?: number[]; pixels?: number[] };
+    bottomSlope?: number;
+    leftSlope?: number;
+    refPixel?: number[];
+  };
   liquidus?: Array<{
     index: number;
     phase?: string | null;

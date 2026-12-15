@@ -13,6 +13,7 @@ from source_extract.api.routers.review_schemas import (
     AddIsothermBody,
     AddLiquidusBody,
     AddPointBody,
+    AxisTickBody,
     ArrowsBody,
     CycleArrowBody,
     DeleteBoundaryBody,
@@ -40,6 +41,22 @@ router = APIRouter(tags=["review"], dependencies=[Depends(require_admin)])
 
 def _ok(session: dict[str, Any]) -> dict[str, Any]:
     return S.public_session(session)
+
+
+@router.post("/sessions/{session_id}/axes/y-tick")
+def correct_y_tick(session_id: str, body: AxisTickBody) -> dict[str, Any]:
+    try:
+        from source_extract.review.binary_axis_correct import correct_y_tick as apply_tick
+
+        return _ok(
+            apply_tick(
+                _load(session_id),
+                image_pixel=[body.pixel.x, body.pixel.y],
+                temperature=body.temperature_C,
+            )
+        )
+    except (IndexError, ValueError, KeyError) as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/sessions/{session_id}/points/move")

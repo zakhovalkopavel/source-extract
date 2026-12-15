@@ -103,6 +103,8 @@ export type ViewOpacity = {
   curveWidth: number;
   /** Handle / invariant / node radius in screen pixels (≈1–8). */
   pointSize: number;
+  /** Water–salt temperature ruler every 10 °C. */
+  ruler: number;
 };
 
 export const DEFAULT_VIEW_OPACITY: ViewOpacity = {
@@ -116,6 +118,7 @@ export const DEFAULT_VIEW_OPACITY: ViewOpacity = {
   fields: 0.55,
   curveWidth: 2,
   pointSize: 3,
+  ruler: 1,
 };
 
 export const CURVE_WIDTH_MIN = 0.5;

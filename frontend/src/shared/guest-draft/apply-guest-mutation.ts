@@ -1,4 +1,5 @@
 import type { ReviewSession } from '../../pages/review/types';
+import { correctGuestAxis } from './guest-axis-correct';
 import { cloneSession } from './clone-session';
 import { guestUndoDepth, pushGuestUndo, saveGuestDraft } from './guest-draft-storage';
 import {
@@ -46,6 +47,9 @@ export function applyGuestMutation(
 
   if (method === 'DELETE' && normalized.startsWith('invariants/')) {
     deleteInvariant(next, decodeURIComponent(normalized.slice('invariants/'.length)));
+  } else if (normalized === 'axes/y-tick') {
+    const pixel = payload.pixel as { x: number; y: number };
+    correctGuestAxis(next, pixel, Number(payload.temperature_C));
   } else if (normalized === 'points/move') movePoint(next, payload);
   else if (normalized === 'invariants/move') moveInvariant(next, payload);
   else if (normalized === 'nodes/move') moveNode(next, payload);

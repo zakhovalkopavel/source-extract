@@ -54,6 +54,10 @@ type Props = {
   seedingIsotherm?: boolean;
   seedingFreezing?: boolean;
   seedingBoiling?: boolean;
+  aqueous?: boolean;
+  axisTemperatureC?: string;
+  onAxisTemperatureC?: (value: string) => void;
+  onCorrectAxis?: () => void;
 };
 
 export function ReviewSidePanel({
@@ -87,6 +91,10 @@ export function ReviewSidePanel({
   seedingIsotherm = false,
   seedingFreezing = false,
   seedingBoiling = false,
+  aqueous = false,
+  axisTemperatureC = '0',
+  onAxisTemperatureC,
+  onCorrectAxis,
 }: Props) {
   return (
     <Stack
@@ -124,6 +132,26 @@ export function ReviewSidePanel({
               </Stack>
             );
           })}
+        </Stack>
+      )}
+      {aqueous && (
+        <Stack spacing={0.75} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1 }}>
+          <Typography variant="caption" color="text.secondary">
+            Temperature axis
+          </Typography>
+          <TextField
+            size="small"
+            label="Tick °C"
+            value={axisTemperatureC}
+            onChange={(e) => onAxisTemperatureC?.(e.target.value)}
+            fullWidth
+          />
+          <Button size="small" variant="outlined" onClick={() => onCorrectAxis?.()}>
+            Correct tick
+          </Button>
+          <Typography variant="caption" color="text.secondary">
+            Click the printed tick. 0 °C moves the zero and remaps every point.
+          </Typography>
         </Stack>
       )}
       {(selectedInvariantId || selectedCurve) && (

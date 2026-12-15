@@ -141,6 +141,7 @@ def _build_binary_view(session: dict[str, Any]) -> dict[str, Any]:
         "isotherms": [],
         "liquidus": liquidus,
         "immiscibility": immiscibility,
+        "axes": axes.to_dict(),
     }
 
 

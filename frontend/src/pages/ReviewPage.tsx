@@ -71,6 +71,7 @@ export function ReviewPage() {
   const [seedCount, setSeedCount] = useState(0);
   const [seedField, setSeedField] = useState('');
   const [seedTemperatureC, setSeedTemperatureC] = useState('1500');
+  const [axisTemperatureC, setAxisTemperatureC] = useState('0');
   const deleteFnRef = useRef<() => void>(() => {});
   const commitSeedFnRef = useRef<() => void>(() => {});
   const cancelSeedFnRef = useRef<() => void>(() => {});
@@ -577,6 +578,7 @@ export function ReviewPage() {
                   onRegisterCancelSeed={registerCancelSeed}
                   seedField={seedField}
                   seedTemperatureC={seedTemperatureC}
+                  axisTemperatureC={axisTemperatureC}
                   onSeedCount={setSeedCount}
                   onSelectionChange={handleSelectionChange}
                   onUndo={() => void doUndo()}
@@ -700,6 +702,13 @@ export function ReviewPage() {
                 seedingIsotherm={tool === 'seed' && seedKind === 'isotherm'}
                 seedingFreezing={tool === 'seed' && seedKind === 'freezing'}
                 seedingBoiling={tool === 'seed' && seedKind === 'boiling'}
+                aqueous={aqueousSeed}
+                axisTemperatureC={axisTemperatureC}
+                onAxisTemperatureC={setAxisTemperatureC}
+                onCorrectAxis={() => {
+                  setTool('axis');
+                  setStatus(`Click the printed ${axisTemperatureC} °C tick`);
+                }}
               />
             </Stack>
           </>

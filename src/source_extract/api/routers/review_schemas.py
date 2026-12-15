@@ -23,6 +23,11 @@ class PixelBody(BaseModel):
     y: float
 
 
+class AxisTickBody(BaseModel):
+    pixel: PixelBody
+    temperature_C: float
+
+
 class MovePointBody(BaseModel):
     contourKind: Literal["boundary", "isotherm", "liquidus"]
     contourIndex: int

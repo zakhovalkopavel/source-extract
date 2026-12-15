@@ -113,6 +113,11 @@ export function ViewOptions({ opacity, onOpacity, session }: Props) {
         onChange={(v) => onOpacity({ ...opacity, nodes: v })}
       />
       <OpacitySlider
+        label="Temperature ruler"
+        value={opacity.ruler ?? DEFAULT_VIEW_OPACITY.ruler}
+        onChange={(v) => onOpacity({ ...opacity, ruler: v })}
+      />
+      <OpacitySlider
         label="Fields"
         value={opacity.fields ?? DEFAULT_VIEW_OPACITY.fields}
         onChange={(v) => onOpacity({ ...opacity, fields: v })}

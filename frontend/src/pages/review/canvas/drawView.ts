@@ -28,6 +28,7 @@ import { isMultiSelected, type MarqueeBox } from './multiSelect';
 import { formatPlotTemperature } from '../format-plot-temperature';
 import { selectedPointReading } from '../selected-point-reading';
 import { selectedPointId, selectedPointPixel } from './selected-point-id';
+import { drawTemperatureRuler } from './temperature-ruler';
 import { viewInvariants } from './viewInvariants';
 
 function invariantDisplayName(inv: {
@@ -189,6 +190,8 @@ export function drawSessionView(
     seedWaypoints: Point2[];
     opacity: ViewOpacity;
     selectedField?: string | null;
+    pageOrigin?: number[];
+    imageWidth?: number;
   },
 ): void {
   const {
@@ -201,8 +204,15 @@ export function drawSessionView(
     seedWaypoints,
     opacity,
     selectedField = null,
+    pageOrigin,
+    imageWidth,
   } = opts;
   if (!view || opacity.all <= 0) return;
+  if ((opacity.ruler ?? 1) > 0 && view.axes) {
+    ctx.globalAlpha = Math.min(1, (opacity.ruler ?? 1) * opacity.all);
+    drawTemperatureRuler(ctx, view, pageOrigin, scale, imageWidth || ctx.canvas.width);
+    ctx.globalAlpha = 1;
+  }
 
   const curveA = opacity.curves * opacity.all;
   const pointA = opacity.points * opacity.all;
