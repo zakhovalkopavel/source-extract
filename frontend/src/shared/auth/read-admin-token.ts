@@ -1,35 +1,21 @@
 import { ADMIN_STORAGE_KEYS } from './admin-storage.constants';
+import { AdminJwtExpiry } from './admin-jwt-expiry';
+import { clearAdminTokens } from './admin-token-refresh';
 
-/** Decode JWT payload without verifying the signature (client UX only). */
-function readJwtExpMs(token: string): number | null {
-  try {
-    const part = token.split('.')[1];
-    if (!part) return null;
-    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
-    const payload = JSON.parse(json) as { exp?: number };
-    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
-  } catch {
-    return null;
-  }
-}
-
-function clearAdminToken(): void {
-  try {
-    localStorage.removeItem(ADMIN_STORAGE_KEYS.ACCESS_TOKEN);
-  } catch {
-    /* ignore */
-  }
-}
-
+/** Non-expired access token, or null. Refreshable sessions use `ensureFreshAdminAccessToken`. */
 export function readAdminToken(): string | null {
   try {
     const token = localStorage.getItem(ADMIN_STORAGE_KEYS.ACCESS_TOKEN);
-    if (!token || !token.trim()) return null;
+    if (!token || !token.trim()) {
+      return null;
+    }
     const trimmed = token.trim();
-    const expMs = readJwtExpMs(trimmed);
-    // Expired or unreadable → treat as logged out so guest open still works.
+    const expMs = AdminJwtExpiry.readExpMs(trimmed);
     if (expMs != null && expMs <= Date.now()) {
-      clearAdminToken();
+      const refresh = localStorage.getItem(ADMIN_STORAGE_KEYS.REFRESH_TOKEN);
+      if (!refresh?.trim()) {
+        clearAdminTokens();
+      }
       return null;
     }
     return trimmed;
@@ -39,9 +25,16 @@ export function readAdminToken(): string | null {
 }
 
 export function clearExpiredOrInvalidAdminToken(): void {
-  clearAdminToken();
+  clearAdminTokens();
 }
 
 export function isAdminAuthenticated(): boolean {
-  return Boolean(readAdminToken());
+  if (readAdminToken()) {
+    return true;
+  }
+  try {
+    return Boolean(localStorage.getItem(ADMIN_STORAGE_KEYS.REFRESH_TOKEN)?.trim());
+  } catch {
+    return false;
+  }
 }

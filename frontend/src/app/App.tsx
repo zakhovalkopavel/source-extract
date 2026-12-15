@@ -8,7 +8,7 @@ import {
   Toolbar,
   Typography,
 } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { AdaptersPage } from '../pages/AdaptersPage';
 import { CommandsPage } from '../pages/CommandsPage';
@@ -17,6 +17,9 @@ import { JobsPage } from '../pages/JobsPage';
 import { ModelsPage } from '../pages/ModelsPage';
 import { OcrPage } from '../pages/OcrPage';
 import { ReviewPage } from '../pages/ReviewPage';
+import { ensureFreshAdminAccessToken } from '../shared/auth/admin-token-refresh';
+import { ADMIN_TOKEN_REFRESH } from '../shared/auth/admin-token-refresh.constants';
+import { AdminTokenRefreshTick } from '../shared/auth/admin-token-refresh-tick';
 import { isAdminAuthenticated } from '../shared/auth/read-admin-token';
 
 /**
@@ -51,6 +54,15 @@ export function App() {
   const [showAdvanced, setShowAdvanced] = useState(
     () => isAdmin && localStorage.getItem('se-advanced') === '1',
   );
+
+  useEffect(() => {
+    if (!isAdminAuthenticated()) {
+      return;
+    }
+    return AdminTokenRefreshTick.start(async () => {
+      await ensureFreshAdminAccessToken();
+    }, ADMIN_TOKEN_REFRESH.TICK_INTERVAL_MS);
+  }, []);
 
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>

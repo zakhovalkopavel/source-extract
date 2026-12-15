@@ -1,8 +1,16 @@
-import axios from 'axios';
+import axios, {
+  type AxiosError,
+  type InternalAxiosRequestConfig,
+} from 'axios';
 import {
-  clearExpiredOrInvalidAdminToken,
-  readAdminToken,
-} from '../auth/read-admin-token';
+  clearAdminTokens,
+  ensureFreshAdminAccessToken,
+  forceRefreshAdminAccessToken,
+} from '../auth/admin-token-refresh';
+
+type RetryableRequestConfig = InternalAxiosRequestConfig & {
+  _retry?: boolean;
+};
 
 const baseURL = import.meta.env.VITE_SE_API_URL || '/source-extractor/api/v1';
 
@@ -11,8 +19,8 @@ export const seClient = axios.create({
   headers: { Accept: 'application/json' },
 });
 
-seClient.interceptors.request.use((config) => {
-  const token = readAdminToken();
+seClient.interceptors.request.use(async (config) => {
+  const token = await ensureFreshAdminAccessToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -21,13 +29,20 @@ seClient.interceptors.request.use((config) => {
 
 seClient.interceptors.response.use(
   (res) => res,
-  (error) => {
-    const status = error?.response?.status;
-    if (status === 401) {
-      // Stale JWT left in localStorage blocks admin session open; drop it.
-      clearExpiredOrInvalidAdminToken();
+  async (error: AxiosError) => {
+    const original = error.config as RetryableRequestConfig | undefined;
+    if (error.response?.status !== 401 || !original || original._retry) {
+      return Promise.reject(error);
     }
-    return Promise.reject(error);
+
+    original._retry = true;
+    const accessToken = await forceRefreshAdminAccessToken();
+    if (!accessToken) {
+      clearAdminTokens();
+      return Promise.reject(error);
+    }
+    original.headers.Authorization = `Bearer ${accessToken}`;
+    return seClient(original);
   },
 );
 

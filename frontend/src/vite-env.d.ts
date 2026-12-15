@@ -2,6 +2,8 @@
 
 interface ImportMetaEnv {
   readonly VITE_SE_API_URL: string;
+  /** Nest API base for admin token refresh (`POST .../admin/auth/refresh`). */
+  readonly VITE_API_URL?: string;
   readonly VITE_ALLOWED_HOSTS?: string;
   /** Same-origin path or absolute URL back to the host app. */
   readonly VITE_MAIN_APP_URL?: string;
