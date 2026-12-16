@@ -103,7 +103,7 @@ export type ViewOpacity = {
   curveWidth: number;
   /** Handle / invariant / node radius in screen pixels (≈1–8). */
   pointSize: number;
-  /** Water–salt temperature ruler every 10 °C. */
+  /** Temperature ruler on the printed tick interval. */
   ruler: number;
 };
 

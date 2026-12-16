@@ -25,6 +25,7 @@ import {
   handleOnInvariant,
 } from './freezing-curve';
 import { isMultiSelected, type MarqueeBox } from './multiSelect';
+import { diagramPointerLines, diagramPointerReading } from '../diagram-pointer-reading';
 import { formatPlotTemperature } from '../format-plot-temperature';
 import { selectedPointReading } from '../selected-point-reading';
 import { selectedPointId, selectedPointPixel } from './selected-point-id';
@@ -192,6 +193,7 @@ export function drawSessionView(
     selectedField?: string | null;
     pageOrigin?: number[];
     imageWidth?: number;
+    imageHeight?: number;
   },
 ): void {
   const {
@@ -206,11 +208,19 @@ export function drawSessionView(
     selectedField = null,
     pageOrigin,
     imageWidth,
+    imageHeight,
   } = opts;
   if (!view || opacity.all <= 0) return;
   if ((opacity.ruler ?? 1) > 0 && view.axes) {
     ctx.globalAlpha = Math.min(1, (opacity.ruler ?? 1) * opacity.all);
-    drawTemperatureRuler(ctx, view, pageOrigin, scale, imageWidth || ctx.canvas.width);
+    drawTemperatureRuler(
+      ctx,
+      view,
+      pageOrigin,
+      scale,
+      imageWidth || ctx.canvas.width,
+      imageHeight || 0,
+    );
     ctx.globalAlpha = 1;
   }
 
@@ -483,15 +493,31 @@ export function drawSessionView(
     const pixel = selectedPointPixel(hit, view);
     if (!pixel) continue;
     const id = selectedPointId(hit, view);
-    const reading = selectedPointReading(id, view);
-    const label =
-      reading.temperature_C != null && Number.isFinite(reading.temperature_C)
-        ? `${formatPlotTemperature(reading.temperature_C)}°C`
-        : id;
+    const geometric = diagramPointerReading(view, pixel, pageOrigin, {
+      invariantSnapPx: 10 / scale,
+      isothermSnapPx: 6 / scale,
+    });
+    let lines = geometric ? diagramPointerLines(geometric) : [];
+    if (!lines.length) {
+      const stored = selectedPointReading(id, view);
+      lines = diagramPointerLines({
+        temperature_C: stored.temperature_C,
+        temperatureEstimated: false,
+        composition: stored.composition,
+      });
+    }
+    if (!lines.length) lines = [id];
     ctx.globalAlpha = 1;
     ctx.fillStyle = PICK_STROKE;
+    ctx.strokeStyle = 'rgba(0,0,0,0.82)';
+    ctx.lineWidth = 3 / scale;
     ctx.font = `600 ${12 / scale}px sans-serif`;
-    ctx.fillText(label, pixel[0] + 8 / scale, pixel[1] + 16 / scale);
+    lines.forEach((line, index) => {
+      const x = pixel[0] + 8 / scale;
+      const y = pixel[1] + (16 + index * 14) / scale;
+      ctx.strokeText(line, x, y);
+      ctx.fillText(line, x, y);
+    });
   }
 
   if (marquee) {

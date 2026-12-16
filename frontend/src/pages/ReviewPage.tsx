@@ -4,6 +4,7 @@ import {
   Button,
   CircularProgress,
   Stack,
+  MenuItem,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -384,16 +385,32 @@ export function ReviewPage() {
       direction={{ xs: 'column', md: 'row' }}
       spacing={1.5}
       alignItems="stretch"
-      sx={{ minHeight: '82vh' }}
+      sx={{ flex: 1, minHeight: 0, height: '100%', overflow: 'hidden' }}
     >
       {/* Left: systems only */}
-      <Stack spacing={1} sx={{ width: { xs: '100%', md: 260 }, flexShrink: 0 }}>
-        <Alert severity={isAdmin ? 'success' : 'info'} sx={{ py: 0.5 }}>
+      <Stack
+        spacing={1}
+        sx={{
+          width: { xs: '100%', md: 260 },
+          flexShrink: 0,
+          minHeight: 0,
+          flex: { xs: session ? '0 0 auto' : 1, md: '0 0 auto' },
+          maxHeight: { xs: session ? 'none' : '36vh', md: '100%' },
+        }}
+      >
+        <Alert
+          severity={isAdmin ? 'success' : 'info'}
+          sx={{ py: 0.5, display: { xs: session ? 'none' : 'flex', md: 'flex' } }}
+        >
           {isAdmin
             ? 'Admin — edits and Confirm save on the server.'
             : 'Guest — edits stay in this browser tab only.'}
         </Alert>
-        <Typography variant="subtitle1" fontWeight={700}>
+        <Typography
+          variant="subtitle1"
+          fontWeight={700}
+          sx={{ display: { xs: session ? 'none' : 'block', md: 'block' } }}
+        >
           Systems
         </Typography>
         <ToggleButtonGroup
@@ -424,6 +441,7 @@ export function ReviewPage() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           fullWidth
+          sx={{ display: { xs: session ? 'none' : 'block', md: 'block' } }}
         />
         {isAdmin && adapterId === AQUEOUS_ADAPTER && (
           <Button
@@ -438,14 +456,38 @@ export function ReviewPage() {
           </Button>
         )}
         {systems.isLoading && <CircularProgress size={22} />}
+        {session && (
+          <TextField
+            select
+            size="small"
+            label="System"
+            value={
+              filtered.some((s) => s.id === (selectedSaltId || session.systemId))
+                ? selectedSaltId || session.systemId
+                : ''
+            }
+            onChange={(e) => {
+              const row = filtered.find((s) => s.id === e.target.value);
+              if (row) openSystem.mutate(row);
+            }}
+            sx={{ display: { xs: 'block', md: 'none' } }}
+          >
+            {filtered.map((s) => (
+              <MenuItem key={s.id} value={s.id}>
+                {s.system || s.id}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
         <Box
           sx={{
             border: '1px solid',
             borderColor: 'divider',
             borderRadius: 1,
-            maxHeight: { md: '78vh' },
             overflow: 'auto',
             flex: 1,
+            minHeight: 0,
+            display: { xs: session ? 'none' : 'block', md: 'block' },
           }}
         >
           {filtered.map((s) => (
@@ -485,7 +527,7 @@ export function ReviewPage() {
       </Stack>
 
       {/* Center: tools + canvas + isotherm legend */}
-      <Stack spacing={1} flex={1} minWidth={0} minHeight={0}>
+      <Stack spacing={1} flex={1} minWidth={0} minHeight={0} sx={{ height: '100%', overflow: 'hidden' }}>
         {!session ? (
           <Typography color="text.secondary" sx={{ mt: 2 }}>
             Pick a system to edit the diagram.
@@ -626,8 +668,22 @@ export function ReviewPage() {
               }
             />
 
-            <Stack direction="row" spacing={1} sx={{ flex: 1, minHeight: 0 }} alignItems="stretch">
-              <Box sx={{ flex: 1, minWidth: 0, minHeight: 420 }}>
+            <Stack
+              direction={{ xs: 'column', md: 'row' }}
+              spacing={1}
+              sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}
+              alignItems="stretch"
+            >
+              <Box
+                sx={{
+                  flex: '1 1 0%',
+                  minWidth: 0,
+                  minHeight: 0,
+                  height: { md: '100%' },
+                  display: 'flex',
+                  flexDirection: 'column',
+                }}
+              >
                 <ReviewCanvas
                   session={session}
                   tool={canvasTool}

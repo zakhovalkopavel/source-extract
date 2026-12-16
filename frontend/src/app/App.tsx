@@ -65,7 +65,7 @@ export function App() {
   }, []);
 
   return (
-    <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <AppBar
         position="sticky"
         elevation={0}
@@ -186,7 +186,17 @@ export function App() {
           )}
         </Toolbar>
       </AppBar>
-      <Container maxWidth={false} sx={{ py: 2, px: { xs: 1.5, md: 2 }, flex: 1 }}>
+      <Container
+        maxWidth={false}
+        sx={{
+          py: 1,
+          px: { xs: 1, md: 2 },
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
         <Routes>
           <Route path="/" element={<Navigate to="/review" replace />} />
           <Route path="/adapters" element={<AdaptersPage />} />

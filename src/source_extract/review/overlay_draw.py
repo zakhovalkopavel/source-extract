@@ -133,6 +133,30 @@ def render_overlay_image(session: dict[str, Any], *, show_points=True, show_curv
     return out
 
 
+def _liquidus_pixels(
+    branch: dict[str, Any],
+    axes,
+    to_img,
+    origin: tuple[float, float],
+) -> list[tuple[float, float]]:
+    """Fitted stroke when the branch stores spans; otherwise the anchor chord.
+
+    A dashed liquidus keeps only its anchors in ``points``. The chord between
+    those anchors leaves the printed dashes. The stored fits follow the stroke.
+    """
+    fits = branch.get("fits") or []
+    if fits:
+        from source_extract.diagrams.tracing.curve_constructor import evaluate_constructed_curve
+
+        ox, oy = origin
+        return [(page[0] - ox, page[1] - oy) for page in evaluate_constructed_curve(fits, axes)]
+    pts = []
+    for pt in branch.get("points") or []:
+        if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+            pts.append(to_img(float(pt[0]), float(pt[1])))
+    return pts
+
+
 def _render_binary_overlay(
     draw: ImageDraw.ImageDraw,
     session: dict[str, Any],
@@ -155,10 +179,7 @@ def _render_binary_overlay(
 
     if show_curves:
         for branch in draft.get("liquidus") or []:
-            pts = []
-            for pt in branch.get("points") or []:
-                if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                    pts.append(to_img(float(pt[0]), float(pt[1])))
+            pts = _liquidus_pixels(branch, axes, to_img, (ox, oy))
             if len(pts) >= 2:
                 draw.line(pts, fill=BOUNDARY_COLOR, width=4)
         dome = (draft.get("liquidImmiscibility") or {}).get("boundary") or []

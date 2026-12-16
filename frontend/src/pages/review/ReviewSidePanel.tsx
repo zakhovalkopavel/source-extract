@@ -104,9 +104,10 @@ export function ReviewSidePanel({
     <Stack
       spacing={1.25}
       sx={{
-        width: { xs: '100%', lg: 280 },
-        flexShrink: 0,
-        maxHeight: { lg: '82vh' },
+        width: { xs: '100%', md: 280 },
+        flex: { xs: '0 0 auto', md: '0 0 auto' },
+        minHeight: 0,
+        maxHeight: { xs: 120, md: '100%' },
         overflow: 'auto',
         pr: 0.5,
       }}

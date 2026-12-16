@@ -22,6 +22,7 @@ import {
   nearestFreezingSection,
   reviewPointLandmarks,
 } from './freezing-curve';
+import { diagramPointerLines, diagramPointerReading } from '../diagram-pointer-reading';
 import { selectedPointPixel } from './selected-point-id';
 import { hitTestView } from './hitTest';
 import { selectedPointId } from './selected-point-id';
@@ -167,6 +168,13 @@ export function ReviewCanvas({
   const [seed, setSeed] = useState<Point2[]>([]);
   /** Live image-space position while dragging a vertex / invariant / node. */
   const [dragPt, setDragPt] = useState<Point2 | null>(null);
+  const [pointerTip, setPointerTip] = useState<{
+    x: number;
+    y: number;
+    lines: string[];
+    estimated: boolean;
+  } | null>(null);
+  const pointerTipKey = useRef('');
   const drag = useRef<{ hit: Hit; last: Point2; moved: boolean } | null>(null);
   /** Select-mode: wait for a small pointer move before treating as drag. */
   const dragCandidate = useRef<{ hit: Hit; screen: Point2 } | null>(null);
@@ -289,18 +297,37 @@ export function ReviewCanvas({
     reloadImages();
   }, [reloadImages]);
 
+  const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
+
   useEffect(() => {
     const wrap = wrapRef.current;
-    if (!baseImg || !wrap) return;
-    const width = wrap.clientWidth || 800;
-    const height = wrap.clientHeight || 600;
-    const key = `${session.id}:${baseImg.naturalWidth}x${baseImg.naturalHeight}:${width}x${height}`;
+    if (!wrap) return;
+    const measure = () => {
+      const width = wrap.clientWidth;
+      const height = wrap.clientHeight;
+      setViewSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [session.id]);
+
+  useEffect(() => {
+    if (!baseImg || viewSize.width < 2 || viewSize.height < 2) return;
+    const key = `${session.id}:${baseImg.naturalWidth}x${baseImg.naturalHeight}:${viewSize.width}x${viewSize.height}`;
     if (fittedKey.current === key) return;
-    const fitted = fitImageView(width, height, baseImg.naturalWidth, baseImg.naturalHeight, 16);
+    const fitted = fitImageView(
+      viewSize.width,
+      viewSize.height,
+      baseImg.naturalWidth,
+      baseImg.naturalHeight,
+      16,
+    );
     fittedKey.current = key;
     setScale(fitted.scale);
     setOffset(fitted.offset);
-  }, [baseImg, session.id]);
+  }, [baseImg, session.id, viewSize.width, viewSize.height]);
 
   useEffect(() => {
     return () => {
@@ -346,8 +373,9 @@ export function ReviewCanvas({
     if (!canvas || !wrap) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const w = wrap.clientWidth || 800;
-    const h = wrap.clientHeight || 600;
+    const w = wrap.clientWidth;
+    const h = wrap.clientHeight;
+    if (w < 2 || h < 2) return;
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -388,6 +416,7 @@ export function ReviewCanvas({
       selectedField,
       pageOrigin: session.image?.pageOrigin,
       imageWidth: session.image?.width,
+      imageHeight: session.image?.height,
     });
     if (dragPt) {
       ctx.fillStyle = '#fff';
@@ -406,6 +435,8 @@ export function ReviewCanvas({
     scale,
     session.view,
     session.image?.pageOrigin,
+    session.image?.width,
+    session.image?.height,
     session.image?.referencePageOrigin,
     selected,
     multi,
@@ -1159,9 +1190,58 @@ export function ReviewCanvas({
     if (!hit) beginPan(ev, screen);
   }
 
+  function showPointerReading(screen: Point2) {
+    const scaleNow = scaleRef.current || 1;
+    const imagePoint: Point2 = [
+      (screen[0] - offsetRef.current[0]) / scaleNow,
+      (screen[1] - offsetRef.current[1]) / scaleNow,
+    ];
+    const sessionView = sessionRef.current.view;
+    const dragging = drag.current;
+    const view =
+      sessionView && dragging ? withDraggedPoint(sessionView, dragging.hit, imagePoint) : sessionView;
+    const reading = diagramPointerReading(view, imagePoint, sessionRef.current.image?.pageOrigin, {
+      invariantSnapPx: 10 / scaleNow,
+      isothermSnapPx: 6 / scaleNow,
+    });
+    const lines = reading ? diagramPointerLines(reading) : [];
+    if (!lines.length) {
+      if (pointerTipKey.current) {
+        pointerTipKey.current = '';
+        setPointerTip(null);
+      }
+      return;
+    }
+    const wrap = wrapRef.current;
+    const width = wrap?.clientWidth ?? 0;
+    const height = wrap?.clientHeight ?? 0;
+    const estW = Math.min(520, Math.max(...lines.map((line) => line.length), 1) * 7.1 + 18);
+    const estH = lines.length * 16 + 12;
+    let x = screen[0] + 16;
+    let y = screen[1] + 16;
+    if (width && x + estW > width - 4) x = Math.max(4, screen[0] - estW - 10);
+    if (height && y + estH > height - 4) y = Math.max(4, screen[1] - estH - 8);
+    const key = `${Math.round(x)}|${Math.round(y)}|${lines.join('\n')}`;
+    if (pointerTipKey.current === key) return;
+    pointerTipKey.current = key;
+    setPointerTip({
+      x,
+      y,
+      lines,
+      estimated: Boolean(reading?.temperatureEstimated),
+    });
+  }
+
+  function hidePointerReading() {
+    if (!pointerTipKey.current) return;
+    pointerTipKey.current = '';
+    setPointerTip(null);
+  }
+
   function onPointerMove(ev: React.PointerEvent) {
     const rect = canvasRef.current!.getBoundingClientRect();
     const screen: Point2 = [ev.clientX - rect.left, ev.clientY - rect.top];
+    showPointerReading(screen);
     if (panDrag.current) {
       const [lx, ly] = panDrag.current.last;
       setOffset(([ox, oy]) => [ox + (screen[0] - lx), oy + (screen[1] - ly)]);
@@ -1430,8 +1510,11 @@ export function ReviewCanvas({
     <Box
       ref={wrapRef}
       sx={{
+        position: 'relative',
         flex: 1,
-        minHeight: 480,
+        width: '100%',
+        height: '100%',
+        minHeight: 0,
         border: '1px solid',
         borderColor: 'divider',
         borderRadius: 1,
@@ -1452,8 +1535,40 @@ export function ReviewCanvas({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={hidePointerReading}
         onDoubleClick={onDoubleClick}
       />
+      {pointerTip && (
+        <Box
+          sx={{
+            position: 'absolute',
+            left: pointerTip.x,
+            top: pointerTip.y,
+            pointerEvents: 'none',
+            bgcolor: 'rgba(16, 18, 24, 0.9)',
+            color: '#ffe08a',
+            px: 0.75,
+            py: 0.4,
+            borderRadius: 0.5,
+            fontSize: 12,
+            lineHeight: 1.35,
+            fontFamily: 'monospace',
+            whiteSpace: 'nowrap',
+            zIndex: 2,
+          }}
+          title={
+            pointerTip.estimated
+              ? 'Temperature estimated from nearby isotherms'
+              : 'Read from the diagram scale'
+          }
+        >
+          {pointerTip.lines.map((line) => (
+            <Box key={line} component="div">
+              {line}
+            </Box>
+          ))}
+        </Box>
+      )}
     </Box>
   );
 }

@@ -57,6 +57,7 @@ export type SessionView = {
     dashed?: boolean;
     temperature_C?: number | null;
     field?: string | null;
+    closed?: boolean;
   }>;
   /** SE alias; diagram-review used ``points``. */
   invariants?: Array<{

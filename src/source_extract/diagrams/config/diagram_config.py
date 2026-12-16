@@ -64,7 +64,7 @@ class DiagramConfig:
                 if data.get("strokeWidth_px") else None
             ),
             axis_pointers=bool(data.get("axisPointers", False)),
-            curve_fit=bool(data.get("curveFit", data.get("axisPointers", False))),
+            curve_fit=bool(data.get("curveFit", True)),
             verbatim=dict(data.get("verbatim", {})),
             name=name,
         )

@@ -24,8 +24,11 @@ export function IsothermLegend({ session }: Props) {
     <Stack
       spacing={0.5}
       sx={{
-        width: 56,
+        width: { xs: '100%', md: 56 },
         flexShrink: 0,
+        minHeight: 0,
+        maxHeight: { xs: 88, md: '100%' },
+        overflow: 'auto',
         alignItems: 'stretch',
         py: 0.5,
       }}
@@ -34,14 +37,15 @@ export function IsothermLegend({ session }: Props) {
       <Typography
         variant="caption"
         color="text.secondary"
-        sx={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)', alignSelf: 'center', mb: 0.5 }}
+        align="center"
+        sx={{ alignSelf: 'center', mb: 0.5, lineHeight: 1 }}
       >
         °C
       </Typography>
       <Box
         sx={{
           flex: 1,
-          minHeight: 120,
+          minHeight: 0,
           display: 'flex',
           flexDirection: 'column-reverse',
           gap: '2px',
