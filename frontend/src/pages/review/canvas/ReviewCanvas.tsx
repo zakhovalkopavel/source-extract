@@ -69,6 +69,8 @@ type Props = {
   onSeedCommitted?: (curve: { kind: 'boundary' | 'isotherm' | 'liquidus'; index: number }) => void;
   /** Temperature assigned to the next axis click. */
   axisTemperatureC?: string;
+  /** wt% of the x-component on the temperature axis (0 = 100% H2O). */
+  axisCompositionWt?: string;
 };
 
 function isAdditiveModifier(ev: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): boolean {
@@ -149,6 +151,7 @@ export function ReviewCanvas({
   onSeedCount,
   onSeedCommitted,
   axisTemperatureC = '0',
+  axisCompositionWt = '0',
 }: Props) {
   const [selectedField, setSelectedField] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -753,17 +756,19 @@ export function ReviewCanvas({
     const imgPt = toImage(screen);
     if (tool === 'axis') {
       const temperature = Number(axisTemperatureC);
-      if (!Number.isFinite(temperature)) {
-        onStatus('Enter the printed temperature before clicking the axis');
+      const composition = Number(axisCompositionWt);
+      if (!Number.isFinite(temperature) || !Number.isFinite(composition)) {
+        onStatus('Enter the temperature and axis wt% before clicking');
         return;
       }
       void mutateReviewSession(session, '/axes/y-tick', {
         pixel: { x: imgPt[0], y: imgPt[1] },
         temperature_C: temperature,
+        composition_wt: composition,
       })
         .then((next) => {
           onSession(next);
-          onStatus(`Temperature axis set to ${temperature} °C at the click`);
+          onStatus(`Axis point ${composition}% at ${temperature} °C`);
         })
         .catch((error: unknown) => onStatus(formatApiError(error)));
       return;

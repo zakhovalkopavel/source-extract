@@ -49,7 +49,12 @@ export function applyGuestMutation(
     deleteInvariant(next, decodeURIComponent(normalized.slice('invariants/'.length)));
   } else if (normalized === 'axes/y-tick') {
     const pixel = payload.pixel as { x: number; y: number };
-    correctGuestAxis(next, pixel, Number(payload.temperature_C));
+    correctGuestAxis(
+      next,
+      pixel,
+      Number(payload.temperature_C),
+      Number(payload.composition_wt ?? 0),
+    );
   } else if (normalized === 'points/move') movePoint(next, payload);
   else if (normalized === 'invariants/move') moveInvariant(next, payload);
   else if (normalized === 'nodes/move') moveNode(next, payload);

@@ -53,6 +53,7 @@ def correct_y_tick(session_id: str, body: AxisTickBody) -> dict[str, Any]:
                 _load(session_id),
                 image_pixel=[body.pixel.x, body.pixel.y],
                 temperature=body.temperature_C,
+                composition_wt=body.composition_wt,
             )
         )
     except (IndexError, ValueError, KeyError) as exc:

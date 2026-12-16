@@ -29,12 +29,26 @@ import { ToolTiles, type SeedCurveKind } from './review/ToolTiles';
 import type { ReviewSession, SelectedCurve, SelectionInfo, ToolMode } from './review/types';
 import { resolveCanvasTool } from './review/types';
 
+type PlateRow = {
+  draftId: string;
+  figure?: number;
+  label?: string;
+  closedVolume?: boolean;
+  plateRole?: string;
+  hasImage?: boolean;
+  n_liquidus?: number;
+  n_invariants?: number;
+  draftSource?: string;
+};
+
 type SystemRow = {
   id: string;
   system?: string;
   diagramKind?: string;
   draftSource?: string;
   availableSources?: string[];
+  activeDraftId?: string;
+  plates?: PlateRow[];
   n_boundaries?: number;
   n_isotherms?: number;
   n_invariants?: number;
@@ -72,6 +86,8 @@ export function ReviewPage() {
   const [seedField, setSeedField] = useState('');
   const [seedTemperatureC, setSeedTemperatureC] = useState('1500');
   const [axisTemperatureC, setAxisTemperatureC] = useState('0');
+  const [axisCompositionWt, setAxisCompositionWt] = useState('0');
+  const [selectedSaltId, setSelectedSaltId] = useState<string | null>(null);
   const deleteFnRef = useRef<() => void>(() => {});
   const commitSeedFnRef = useRef<() => void>(() => {});
   const cancelSeedFnRef = useRef<() => void>(() => {});
@@ -191,23 +207,25 @@ export function ReviewPage() {
 
   const openSystem = useMutation({
     mutationFn: async (row: SystemRow) => {
+      const draftId = row.activeDraftId || row.id;
+      setSelectedSaltId(row.id);
       const openGuest = async () => {
-        const local = loadGuestDraft(row.id);
+        const local = loadGuestDraft(draftId);
         if (local?.view) {
           local.adapterId = adapterId;
           local.persistence = 'guest';
-          local.undoDepth = guestUndoDepth(row.id);
+          local.undoDepth = guestUndoDepth(draftId);
           return local;
         }
         const q = new URLSearchParams({ adapterId });
         if (row.draftSource) q.set('draftSource', row.draftSource);
         const draft = (
-          await seClient.get(`/review/drafts/${encodeURIComponent(row.id)}?${q}`)
+          await seClient.get(`/review/drafts/${encodeURIComponent(draftId)}?${q}`)
         ).data as ReviewSession;
         draft.adapterId = adapterId;
         draft.persistence = 'guest';
         draft.validation = { ...(draft.validation || {}), canConfirm: false };
-        draft.undoDepth = guestUndoDepth(row.id);
+        draft.undoDepth = guestUndoDepth(draftId);
         saveGuestDraft(draft);
         return draft;
       };
@@ -216,7 +234,7 @@ export function ReviewPage() {
       }
       try {
         const body = {
-          systemId: row.id,
+          systemId: draftId,
           draftSource: row.draftSource || null,
           forceNew: false,
           adapterId,
@@ -387,6 +405,7 @@ export function ReviewPage() {
             if (!v) return;
             setAdapterId(v);
             setSession(null);
+            setSelectedSaltId(null);
             setStatus('');
             setSeedKind(v === AQUEOUS_ADAPTER ? 'freezing' : 'boundary');
             setTool('select');
@@ -441,7 +460,10 @@ export function ReviewPage() {
                 borderRadius: 0,
                 px: 1.5,
                 py: 1,
-                bgcolor: session?.systemId === s.id ? 'action.selected' : 'transparent',
+                bgcolor:
+                  selectedSaltId === s.id || session?.systemId === s.id || session?.systemId === s.activeDraftId
+                    ? 'action.selected'
+                    : 'transparent',
                 borderBottom: '1px solid',
                 borderColor: 'divider',
                 textTransform: 'none',
@@ -455,6 +477,7 @@ export function ReviewPage() {
                 {s.diagramKind === 'binary'
                   ? `${s.n_liquidus ?? 0} liq / ${s.n_invariants ?? 0} pts`
                   : `${s.n_boundaries ?? 0}b / ${s.n_isotherms ?? 0}i`}
+                {(s.plates?.length || 0) > 1 ? ` · ${s.plates!.length} plates` : ''}
               </Typography>
             </Button>
           ))}
@@ -472,6 +495,48 @@ export function ReviewPage() {
           </Typography>
         ) : (
           <>
+            {aqueousSeed &&
+              (() => {
+                const salt =
+                  filtered.find((s) => s.id === selectedSaltId) ||
+                  (systems.data || []).find((s) => s.id === selectedSaltId) ||
+                  (systems.data || []).find(
+                    (s) =>
+                      s.id === session.systemId ||
+                      s.activeDraftId === session.systemId ||
+                      (s.plates || []).some((p) => p.draftId === session.systemId),
+                  );
+                const plates = salt?.plates || [];
+                if (plates.length < 2) return null;
+                return (
+                  <ToggleButtonGroup
+                    exclusive
+                    size="small"
+                    value={session.systemId}
+                    onChange={(_, draftId: string | null) => {
+                      if (!draftId || !salt) return;
+                      const plate = plates.find((p) => p.draftId === draftId);
+                      openSystem.mutate({
+                        ...salt,
+                        id: salt.id,
+                        activeDraftId: draftId,
+                        draftSource: plate?.draftSource || salt.draftSource,
+                      });
+                    }}
+                    sx={{ alignSelf: 'flex-start' }}
+                  >
+                    {plates.map((plate) => (
+                      <ToggleButton
+                        key={plate.draftId}
+                        value={plate.draftId}
+                        sx={{ textTransform: 'none', fontSize: 12, px: 1.25 }}
+                      >
+                        {plate.label || plate.draftId}
+                      </ToggleButton>
+                    ))}
+                  </ToggleButtonGroup>
+                );
+              })()}
             <ToolTiles
               tool={tool === 'seed-boundary' || tool === 'seed-isotherm' ? 'seed' : tool}
               onTool={handleTool}
@@ -579,6 +644,7 @@ export function ReviewPage() {
                   seedField={seedField}
                   seedTemperatureC={seedTemperatureC}
                   axisTemperatureC={axisTemperatureC}
+                  axisCompositionWt={axisCompositionWt}
                   onSeedCount={setSeedCount}
                   onSelectionChange={handleSelectionChange}
                   onUndo={() => void doUndo()}
@@ -705,9 +771,13 @@ export function ReviewPage() {
                 aqueous={aqueousSeed}
                 axisTemperatureC={axisTemperatureC}
                 onAxisTemperatureC={setAxisTemperatureC}
+                axisCompositionWt={axisCompositionWt}
+                onAxisCompositionWt={setAxisCompositionWt}
                 onCorrectAxis={() => {
                   setTool('axis');
-                  setStatus(`Click the printed ${axisTemperatureC} °C tick`);
+                  setStatus(
+                    `Click the ${axisCompositionWt}% point at ${axisTemperatureC} °C on the axis`,
+                  );
                 }}
               />
             </Stack>

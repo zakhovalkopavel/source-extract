@@ -26,6 +26,7 @@ class PixelBody(BaseModel):
 class AxisTickBody(BaseModel):
     pixel: PixelBody
     temperature_C: float
+    composition_wt: float = 0.0
 
 
 class MovePointBody(BaseModel):

@@ -57,6 +57,8 @@ type Props = {
   aqueous?: boolean;
   axisTemperatureC?: string;
   onAxisTemperatureC?: (value: string) => void;
+  axisCompositionWt?: string;
+  onAxisCompositionWt?: (value: string) => void;
   onCorrectAxis?: () => void;
 };
 
@@ -94,6 +96,8 @@ export function ReviewSidePanel({
   aqueous = false,
   axisTemperatureC = '0',
   onAxisTemperatureC,
+  axisCompositionWt = '0',
+  onAxisCompositionWt,
   onCorrectAxis,
 }: Props) {
   return (
@@ -137,7 +141,7 @@ export function ReviewSidePanel({
       {aqueous && (
         <Stack spacing={0.75} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1 }}>
           <Typography variant="caption" color="text.secondary">
-            Temperature axis
+            Axis point
           </Typography>
           <TextField
             size="small"
@@ -146,11 +150,22 @@ export function ReviewSidePanel({
             onChange={(e) => onAxisTemperatureC?.(e.target.value)}
             fullWidth
           />
+          <TextField
+            size="small"
+            label="Axis wt%"
+            value={axisCompositionWt}
+            onChange={(e) => onAxisCompositionWt?.(e.target.value)}
+            fullWidth
+          />
           <Button size="small" variant="outlined" onClick={() => onCorrectAxis?.()}>
             Correct tick
           </Button>
           <Typography variant="caption" color="text.secondary">
-            Click the printed tick. 0 °C moves the zero and sets L0.0 to 100% H2O at 0 °C.
+            Click the printed point on the temperature axis. That click sets both
+            the temperature and the composition, and both scales shift with the
+            frame lean. 0% is 100% H2O. Use another wt% when the plot does not
+            start at pure water. 0 °C also sets L0.0 there; 100 °C sets the
+            boiling end on that axis.
           </Typography>
         </Stack>
       )}
