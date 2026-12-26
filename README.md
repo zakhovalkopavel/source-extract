@@ -27,7 +27,8 @@ src/source_extract/
   versioning/   current/history + manifests
   api/          FastAPI
   cli/          console entry
-  diagrams/ tables/ papers/ pipeline.py
+  diagrams/     figure CV, including markers/ marker-plot reading
+  tables/ papers/ pipeline.py
 frontend/       React GUI
 docker/         SE-local Dockerfile + compose
 ```
