@@ -6,7 +6,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from source_extract import __version__
-from source_extract.api.routers import adapters, commands, datasets, health, jobs, models, review
+from source_extract.api.routers import (
+    adapters,
+    commands,
+    datasets,
+    figure_review,
+    figure_review_curves,
+    figure_review_edits,
+    health,
+    jobs,
+    models,
+    review,
+)
 from source_extract.constants.api_tags import API_TAGS
 
 
@@ -33,6 +44,9 @@ def create_app() -> FastAPI:
     app.include_router(models.router, prefix="/api/v1")
     app.include_router(datasets.router, prefix="/api/v1")
     app.include_router(review.router, prefix="/api/v1")
+    app.include_router(figure_review.router, prefix="/api/v1")
+    app.include_router(figure_review_edits.router, prefix="/api/v1")
+    app.include_router(figure_review_curves.router, prefix="/api/v1")
 
     @app.get("/")
     def root() -> dict[str, str]:

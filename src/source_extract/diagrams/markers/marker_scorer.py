@@ -120,6 +120,17 @@ class MarkerScorer:
         expected = legend_ink.get(candidate.series_id, candidate.ink_fraction)
         ink_delta = abs(candidate.ink_fraction - expected)
         if candidate.match_score < match_min:
+            if (
+                shape
+                in (
+                    MarkerShape.OPEN_CIRCLE,
+                    MarkerShape.OPEN_TRIANGLE,
+                    MarkerShape.OPEN_INVERTED_TRIANGLE,
+                )
+                and candidate.shape_ok
+                and candidate.match_score < match_min
+            ):
+                return ReviewStatus.REVIEW, "open marker shape below the template score"
             return ReviewStatus.DROP, "match below the working minimum"
         if not candidate.shape_ok:
             return ReviewStatus.DROP, "plus arms are missing or belong to a grid crossing"
@@ -127,7 +138,7 @@ class MarkerScorer:
             shape is not MarkerShape.PLUS
             and candidate.cleaned_ink_ratio < float(MARKER_READ_LIMITS["cleaned_ink_ratio_min"])
         ):
-            return ReviewStatus.DROP, "too little marker ink remains after grid suppression"
+            return ReviewStatus.REVIEW, "too little marker ink remains after grid suppression"
         if ink_delta > ink_tol:
             return ReviewStatus.REVIEW, "ink fraction differs from the legend marker"
         if gap < series_gap:

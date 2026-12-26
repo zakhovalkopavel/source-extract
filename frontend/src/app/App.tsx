@@ -16,6 +16,7 @@ import { HistoryPage } from '../pages/HistoryPage';
 import { JobsPage } from '../pages/JobsPage';
 import { ModelsPage } from '../pages/ModelsPage';
 import { OcrPage } from '../pages/OcrPage';
+import { FiguresPage } from '../pages/FiguresPage';
 import { ReviewPage } from '../pages/ReviewPage';
 import { ensureFreshAdminAccessToken } from '../shared/auth/admin-token-refresh';
 import { ADMIN_TOKEN_REFRESH } from '../shared/auth/admin-token-refresh.constants';
@@ -38,6 +39,7 @@ const MAIN_APP_FONT_FAMILY =
 const PRIMARY_NAV = [
   { to: '/adapters', label: 'Sources' },
   { to: '/review', label: 'Diagrams' },
+  { to: '/figures', label: 'Figures' },
 ] as const;
 
 const ADVANCED_NAV = [
@@ -201,6 +203,7 @@ export function App() {
           <Route path="/" element={<Navigate to="/review" replace />} />
           <Route path="/adapters" element={<AdaptersPage />} />
           <Route path="/review" element={<ReviewPage />} />
+          <Route path="/figures" element={<FiguresPage />} />
           <Route
             path="/commands"
             element={isAdmin ? <CommandsPage /> : <Navigate to="/review" replace />}

@@ -38,6 +38,7 @@ class MarkerPlotConfigLoader:
             y_name=str(raw["yName"]),
             log_x=bool(raw.get("logX", True)),
             log_y=bool(raw.get("logY", True)),
+            skip_template_boxes=bool(raw.get("skipTemplateBoxes", True)),
         )
 
     def _box(self, values: list[int]) -> tuple[int, int, int, int]:

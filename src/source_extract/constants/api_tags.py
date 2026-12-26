@@ -8,6 +8,7 @@ API_TAGS = (
     "commands",
     "jobs",
     "review",
+    "figures",
     "datasets",
     "history",
     "models",

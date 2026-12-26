@@ -30,3 +30,4 @@ class MarkerPlotConfig:
     y_name: str
     log_x: bool
     log_y: bool
+    skip_template_boxes: bool = True
