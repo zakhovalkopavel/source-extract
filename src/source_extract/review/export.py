@@ -10,8 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from source_extract.review import review_paths as RP
+from source_extract.review.diagram_page_store import DiagramPageStore
 from source_extract.review.overlay_draw import render_confirmed_overlay
 from source_extract.review.round_plot_temperature import round_plot_temperature
+from source_extract.review.session_image_synth import _ensure_page_render
 
 
 AUX_KEYS = {"notes", "new", "inferred"}  # keep inferred optionally? strip session-only
@@ -226,6 +228,7 @@ def _write_final_dataset(system_id: str, confirmed: dict[str, Any], overlay_path
         overlay_dest = RP.dataset_dir() / "overlays" / f"{system_id}.png"
         overlay_dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(overlay_path, overlay_dest)
+    DiagramPageStore(RP.dataset_dir()).store(confirmed, _ensure_page_render(confirmed))
     return dataset_path
 
 

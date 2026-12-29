@@ -29,6 +29,16 @@ class FigureCalibrator:
         return updated
 
     def page_image(self, figure_id: str) -> Path:
+        """Return the page kept beside the dataset, or the working page before Confirm."""
+        figure_id = FigureReviewPaths.safe_id(figure_id)
+        config = MarkerPlotConfigLoader().load(FigureReviewPaths.config_path(figure_id))
+        stored = FigureReviewPaths.stored_pages_dir(figure_id) / config.page_image.name
+        if stored.is_file():
+            return stored
+        return self.working_page_image(figure_id)
+
+    def working_page_image(self, figure_id: str) -> Path:
+        """Return the page raster named by the config in the working folders."""
         figure_id = FigureReviewPaths.safe_id(figure_id)
         config = MarkerPlotConfigLoader().load(FigureReviewPaths.config_path(figure_id))
         page = config.page_image

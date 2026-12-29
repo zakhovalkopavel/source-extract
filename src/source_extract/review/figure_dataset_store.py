@@ -69,10 +69,7 @@ class FigureDatasetStore:
         return f"shared/processed/heat-transfer/{source_id}/figure-reads.json"
 
     def split_id(self, figure_id: str) -> tuple[str, str, str]:
-        match = re.fullmatch(r"(.+)-fig(.+)", figure_id)
-        if match is None:
-            return figure_id, figure_id, figure_id
-        return match.group(1), f"fig{match.group(2)}", match.group(2)
+        return FigureReviewPaths.split_id(figure_id)
 
     def _load(self, path: Path, source_id: str, ref: str) -> dict:
         if path.is_file():

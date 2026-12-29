@@ -10,6 +10,7 @@ from PIL import Image
 from source_extract.review import review_paths as RP
 from source_extract.review.barycentric import corners_from_calibration
 from source_extract.review.binary_axes import axes_from_digitization
+from source_extract.review.diagram_page_store import DiagramPageStore
 
 
 def _read_image_meta(png: Path) -> dict[str, Any]:
@@ -143,17 +144,15 @@ def _binary_frame_image(draft: dict[str, Any], dest: Path, margin: int = 60) -> 
 
 
 def _render_page_path(draft: dict[str, Any]) -> Path | None:
-    source = draft.get("source") or {}
-    ref = source.get("ref")
-    page = source.get("pdfPage")
-    if not ref or page is None:
+    name = DiagramPageStore.file_name(draft)
+    if name is None:
         return None
-    path = RP.work_dir() / "renders" / f"{ref}-p{int(page)}-400dpi.png"
+    path = RP.work_dir() / "renders" / name
     return path if path.is_file() else None
 
 
 def _ensure_page_render(draft: dict[str, Any]) -> Path | None:
-    """Return the atlas page raster, rendering it in-process when missing.
+    """Return the atlas page raster: working render, stored page, or a new render.
 
     Runs inside the source-extractor / python container (same PYTHONPATH as Analyze).
     Returns ``None`` when the PDF is unavailable so callers can use a synthetic frame.
@@ -174,6 +173,9 @@ def _ensure_page_render(draft: dict[str, Any]) -> Path | None:
         return existing
     if not ref or page is None:
         return None
+    stored = DiagramPageStore(RP.dataset_dir()).page(draft)
+    if stored is not None and _render_matches_source(stored, str(ref)):
+        return stored
     try:
         from phase_diagrams.cli.common import _page_image
         from source_extract.diagrams.config.source_registry import SourceRegistry

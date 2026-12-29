@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timezone
 
 from source_extract.review.figure_dataset_store import FigureDatasetStore
+from source_extract.review.figure_page_store import FigurePageStore
 from source_extract.review.figure_review_paths import FigureReviewPaths
 from source_extract.review.figure_session_store import FigureSessionStore
 
@@ -15,6 +16,7 @@ class FigureConfirm:
 
     def confirm(self, session: dict) -> dict:
         figure_id = FigureReviewPaths.safe_id(str(session["figureId"]))
+        FigurePageStore().store(figure_id)
         path = FigureReviewPaths.confirmed_path(figure_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {

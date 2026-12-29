@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 SE_FIGURE_WORK_ROOT = "SE_FIGURE_WORK_ROOT"
@@ -34,6 +35,23 @@ class FigureReviewPaths:
         )
 
     @staticmethod
+    def split_id(figure_id: str) -> tuple[str, str, str]:
+        """Return the source id, table id, and figure number of a figure id."""
+        match = re.fullmatch(r"(.+)-fig(.+)", figure_id)
+        if match is None:
+            return figure_id, figure_id, figure_id
+        return match.group(1), f"fig{match.group(2)}", match.group(2)
+
+    @staticmethod
+    def stored_pages_dir(figure_id: str) -> Path:
+        source_id = FigureReviewPaths.split_id(FigureReviewPaths.safe_id(figure_id))[0]
+        return FigureReviewPaths.dataset_path(source_id).parent / "pages"
+
+    @staticmethod
+    def stored_config_path(figure_id: str) -> Path:
+        return FigureReviewPaths.stored_pages_dir(figure_id) / f"{figure_id}.config.json"
+
+    @staticmethod
     def pipeline_dir() -> Path:
         return FigureReviewPaths.work_root() / "figure-pipeline"
 
@@ -43,7 +61,11 @@ class FigureReviewPaths:
 
     @staticmethod
     def config_path(figure_id: str) -> Path:
-        return FigureReviewPaths.pipeline_dir() / f"{FigureReviewPaths.safe_id(figure_id)}.config.json"
+        """Return the working config, or the stored one when no working file exists."""
+        name = f"{FigureReviewPaths.safe_id(figure_id)}.config.json"
+        working = FigureReviewPaths.pipeline_dir() / name
+        stored = FigureReviewPaths.stored_config_path(figure_id)
+        return stored if stored.is_file() and not working.is_file() else working
 
     @staticmethod
     def candidates_path(figure_id: str) -> Path:

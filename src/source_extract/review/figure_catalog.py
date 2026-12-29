@@ -1,4 +1,4 @@
-"""List marker-plot working figures that have a detector list."""
+"""List marker-plot figures that have a detector list or a stored page."""
 
 from __future__ import annotations
 
@@ -14,16 +14,9 @@ class FigureCatalog:
     """Working figures available for overlay editing."""
 
     def list_figures(self) -> list[dict]:
-        pipeline = FigureReviewPaths.pipeline_dir()
-        if not pipeline.is_dir():
-            return []
         rows: list[dict] = []
-        for config_path in sorted(pipeline.glob("*.config.json")):
-            figure_id = FigureReviewPaths.safe_id(config_path.name[: -len(".config.json")])
-            candidates = FigureReviewPaths.candidates_path(figure_id)
-            if not candidates.is_file():
-                continue
-            config = MarkerPlotConfigLoader().load(config_path)
+        for figure_id in self._figure_ids():
+            config = MarkerPlotConfigLoader().load(FigureReviewPaths.config_path(figure_id))
             marks = self.kept_marks(figure_id)
             review_status = FigureReviewStatus().of_marks(figure_id, marks)
             rows.append(
@@ -55,8 +48,37 @@ class FigureCatalog:
         figure_id = FigureReviewPaths.safe_id(figure_id)
         edited = FigureReviewPaths.edited_path(figure_id)
         source = edited if edited.is_file() else FigureReviewPaths.candidates_path(figure_id)
+        if not source.is_file():
+            return self._stored_marks(figure_id)
         payload = json.loads(source.read_text())
         marks = payload.get("marks") or []
         if edited.is_file():
             return list(marks)
         return [mark for mark in marks if mark.get("status") != "drop"]
+
+    def _figure_ids(self) -> list[str]:
+        suffix = ".config.json"
+        working = {
+            path.name[: -len(suffix)]
+            for path in FigureReviewPaths.pipeline_dir().glob(f"*{suffix}")
+        }
+        stored = {
+            path.name[: -len(suffix)]
+            for path in FigureReviewPaths.dataset_root().glob(f"*/pages/*{suffix}")
+        }
+        listed = {
+            figure_id
+            for figure_id in working
+            if FigureReviewPaths.candidates_path(figure_id).is_file()
+        }
+        return sorted(listed | stored)
+
+    def _stored_marks(self, figure_id: str) -> list[dict]:
+        table = FigureDatasetStore().table(figure_id)
+        if table is None:
+            raise FileNotFoundError(figure_id)
+        return [
+            {"series": str(series["id"]), "xPage": point["xPage"], "yPage": point["yPage"]}
+            for series in table.get("series") or []
+            for point in series.get("points") or []
+        ]

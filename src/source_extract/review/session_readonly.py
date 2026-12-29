@@ -21,9 +21,12 @@ from source_extract.review import review_paths as RP
 from source_extract.review.session_image import _find_image_path
 from source_extract.review.session_image_refresh import _attach_reference_overlay
 from source_extract.review.session_image_synth import (
+    _binary_frame_image,
     _clean_scan_crop,
+    _ensure_page_render,
     _read_image_meta,
     _source_is_diagram_crop,
+    _ternary_frame_image,
     _triangle_page_bbox,
 )
 from source_extract.review.session_view import _build_view
@@ -76,6 +79,10 @@ def _readonly_image_meta(
             return clean
         meta["draftSource"] = draft_kind
         return meta
+    if (axes_origin is not None or not binary) and _ensure_page_render(draft) is not None:
+        dest = RP.sessions_dir() / f"readonly-{draft_stem}.base.png"
+        frame = _binary_frame_image if binary else _ternary_frame_image
+        return {**frame(draft, dest), "draftSource": draft_kind}
     if axes_origin is not None:
         axes = axes_from_digitization(draft)
         assert axes is not None
